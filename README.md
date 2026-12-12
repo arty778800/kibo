@@ -14,6 +14,8 @@ Hold **Right Shift** anywhere and just talk. No tabs. No copy-pasting. No losing
 
 </div>
 
+![Kibo desktop companion demo](assets/kibo-demo.gif)
+
 ---
 
 ## ✨ Why Kibo
