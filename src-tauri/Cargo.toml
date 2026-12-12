@@ -1,0 +1,97 @@
+[package]
+name = "kibo"
+version = "0.9.0"
+description = "A living desktop companion for Windows: hold Right Shift to talk to Grok."
+authors = ["arty778800"]
+repository = "https://github.com/arty778800/kibo"
+license-file = "../LICENSE"
+publish = false
+edition = "2024"
+
+# The lib name must not be `kibo` or the Windows linker gets confused
+# between the library and the executable. Tauri's template explains this.
+[lib]
+name = "kibo_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# `tray-icon` lets us put Show / Hide and Quit in the system tray.
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-opener = "2"
+# v0.8.20: the native file picker for the "Attach a file" action.
+tauri-plugin-dialog = "2"
+# Global hotkey (Ctrl+Shift+Space) even when a game has focus.
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Talks to api.x.ai. rustls avoids needing OpenSSL installed on Windows.
+# `stream` is how the reply arrives piece by piece.
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream", "gzip"] }
+futures-util = "0.3"
+# Random bearer token for the local brain API.
+getrandom = "0.3"
+base64 = "0.22"
+# CPU, memory, disks, and temperature sensors when the OS exposes them.
+sysinfo = "0.36"
+# Windows 11 Mica / Acrylic behind the chat panel. No effect on Linux.
+window-vibrancy = "0.8"
+tauri-plugin-notification = "2"
+# Writes the current-user Run key so Kibo can start with Windows.
+tauri-plugin-autostart = "2"
+pdf-extract = "0.12.1"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+windows-core = "0.61"
+# v0.8.23: permission cards wait on a oneshot with a timeout (tokio is already in via Tauri).
+tokio = { version = "1", features = ["sync", "time", "rt", "io-util", "process"] }
+# v0.8.26: MCP connectors (Settings > Connectors). The official Rust MCP SDK as a client over
+# stdio (child process) and Streamable HTTP; process-wrap runs stdio servers with no console
+# window in a job object; rustls's ring provider for rmcp's reqwest; keyring keeps connector
+# secrets in Windows Credential Manager.
+rmcp = { version = "3.12", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest-tls-no-provider", "which-command"] }
+process-wrap = { version = "11", features = ["tokio1"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+http = "1"
+keyring = { version = "3.6", features = ["windows-native"] }
+
+# Win32 calls used only to notice a fullscreen game. Not compiled on Linux.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+# Screen capture. On Linux this pulls PipeWire, which this dev machine
+# does not have, and the user builds on Windows anyway.
+xcap = "0.6"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+  # "Analyze this window": foreground hook, window capture, browser address bar.
+  "Win32_UI_Accessibility",
+  "Win32_Graphics_Dwm",
+  "Win32_Storage_Xps",
+  "Win32_System_Threading",
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_SystemServices",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  # v0.7: outline and stroke overlays, circle to snip.
+  "Win32_System_LibraryLoader",
+  "Win32_UI_Input_KeyboardAndMouse",
+  # Now-playing: the Windows media session (the same one the volume flyout shows).
+  "Foundation",
+  "Media_Control",
+  "Storage_Streams",
+  "Win32_System_WinRT",
+] }
+
+# Smaller release binary. See https://tauri.app/concept/size/
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

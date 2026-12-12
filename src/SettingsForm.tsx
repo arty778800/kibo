@@ -1,0 +1,594 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import OrbSwitch from "@/components/orb/OrbSwitch";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { CHARACTERS, DEFAULT_CHARACTER, characterById } from "./characters/registry";
+import {
+  FLUFFY_EMOTIONS,
+  FLUFFY_GESTURES,
+  FLUFFY_PREVIEW,
+  FLUFFY_PREVIEW_MS,
+  fluffyPlay,
+  fluffyPreview,
+} from "./characters/FluffyFigure";
+import { clearHistory, errorText, getSettings, quitApp, saveSettings, type Settings } from "./api";
+import { ActionsEditor } from "./ActionsEditor";
+import { PermissionsTab } from "./PermissionsTab";
+import { ConnectorsTab } from "./ConnectorsTab";
+import type { Ability } from "./abilities";
+
+const CONSOLE_URL = "https://console.x.ai/";
+
+type SectionId = "account" | "voice" | "companion" | "about" | "shortcuts" | "permissions" | "connectors" | "advanced";
+
+const SECTIONS: { id: SectionId; title: string; hint: string }[] = [
+  { id: "account", title: "Account", hint: "Your xAI API key and the Grok model Kibo talks to." },
+  { id: "voice", title: "Voice", hint: "How you talk to Kibo and how it answers out loud." },
+  { id: "companion", title: "Companion", hint: "Pick who sits on your desktop and how big they are." },
+  { id: "about", title: "About me", hint: "What Grok should know about you." },
+  { id: "shortcuts", title: "Actions & Shortcuts", hint: "Everything Kibo can do, with its shortcut. Click a shortcut and press the new keys. Changes apply right away." },
+  { id: "permissions", title: "Permissions", hint: "What Grok may read, write and replace on your PC, and which tools it gets." },
+  { id: "connectors", title: "Connectors", hint: "MCP servers that give Grok more tools, and when Grok must ask before using them." },
+  { id: "advanced", title: "Advanced", hint: "Occasional options." },
+];
+
+const MODELS: { id: string; label: string }[] = [
+  { id: "grok-4.7", label: "grok-4.7 (default)" },
+  { id: "grok-4.6", label: "grok-4.6" },
+  { id: "grok-4.5", label: "grok-4.5" },
+  { id: "grok-4.3", label: "grok-4.3" },
+];
+
+/** xAI text-to-speech voices (docs.x.ai, Nov 2026). eve is the default. */
+const VOICES: { id: string; label: string }[] = [
+  { id: "eve", label: "Eve (default): energetic, upbeat" },
+  { id: "ara", label: "Ara: warm, friendly" },
+  { id: "rex", label: "Rex: confident, clear" },
+  { id: "sal", label: "Sal: smooth, balanced" },
+  { id: "leo", label: "Leo: authoritative, strong" },
+  { id: "altair", label: "Altair: elegant, refined" },
+  { id: "atlas", label: "Atlas: confident, commanding" },
+  { id: "aurora", label: "Aurora: serene, steady" },
+  { id: "carina", label: "Carina: soft, soothing" },
+  { id: "castor", label: "Castor: charismatic, easygoing" },
+  { id: "celeste", label: "Celeste: compassionate, reassuring" },
+  { id: "cosmo", label: "Cosmo: bright, curious" },
+  { id: "helios", label: "Helios: upbeat, versatile" },
+  { id: "helix", label: "Helix: bold, dynamic" },
+  { id: "iris", label: "Iris: friendly, charming" },
+  { id: "kepler", label: "Kepler: inventive, charismatic" },
+  { id: "liora", label: "Liora: calm, grounded" },
+  { id: "lumen", label: "Lumen: warm, articulate" },
+  { id: "luna", label: "Luna: gentle, patient" },
+  { id: "lux", label: "Lux: grounded, calm" },
+  { id: "naksh", label: "Naksh: warm, thoughtful" },
+  { id: "orion", label: "Orion: rich, cinematic" },
+  { id: "perseus", label: "Perseus: strong, confident" },
+  { id: "rigel", label: "Rigel: precise, professional" },
+  { id: "sirius", label: "Sirius: quick-witted, playful" },
+  { id: "ursa", label: "Ursa: friendly, warm" },
+  { id: "zagan", label: "Zagan: powerful, dramatic" },
+  { id: "zenith", label: "Zenith: sharp, focused" },
+];
+
+export type SettingsSectionId = SectionId;
+
+interface SettingsFormProps {
+  onSaved: (settings: Settings) => void;
+  onCleared: () => void;
+  /** v0.8.6: open on this section (from the command palette). */
+  initialSection?: SectionId;
+  /** The action registry, for the Actions & Shortcuts rows. */
+  abilities: Ability[];
+}
+
+/** A Settings boolean, drawn with Kibo's own switch, with an optional one-line hint. */
+const titleCase = (word: string) => word[0].toUpperCase() + word.slice(1);
+
+/** v0.8.28: steps the companion through all ten feelings and the fur ball, one after another. */
+function FluffyPreviewControl() {
+  const [at, setAt] = useState<number | null>(null);
+  const total = FLUFFY_PREVIEW.length;
+  useEffect(() => {
+    if (at === null) return;
+    const kind = FLUFFY_PREVIEW[at];
+    if (!fluffyPreview(kind)) {
+      setAt(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setAt(at + 1 < total ? at + 1 : null), FLUFFY_PREVIEW_MS[kind]);
+    return () => window.clearTimeout(timer);
+  }, [at, total]);
+  const name = at === null ? null : FLUFFY_PREVIEW[at] === "ball" ? "Fur ball" : titleCase(FLUFFY_PREVIEW[at]);
+  return (
+    <div className="fluffy-preview">
+      <button type="button" onClick={() => setAt(at === null ? 0 : null)} aria-pressed={at !== null}>
+        {at === null ? "Preview all feelings" : "Stop"}
+      </button>
+      <button type="button" disabled={at === null} onClick={() => setAt(at === null ? 0 : (at + 1) % total)}>
+        Next
+      </button>
+      <span className="fluffy-preview-now" aria-live="polite">
+        {name ? `${name} (${(at ?? 0) + 1} of ${total})` : `${total - 1} feelings and the fur ball`}
+      </span>
+    </div>
+  );
+}
+
+function SettingSwitch({
+  id,
+  checked,
+  onChange,
+  hint,
+  children,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  hint?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="set-row set-toggle">
+      <div className="set-text">
+        <label htmlFor={id} className="set-label">
+          {children}
+        </label>
+        {hint && <p className="set-hint">{hint}</p>}
+      </div>
+      <OrbSwitch
+        id={id}
+        checked={checked}
+        onChange={onChange}
+        width={44}
+        height={24}
+        radius={12}
+        trackColor="rgba(244, 241, 234, 0.16)"
+        trackOnColor="#3ee0c8"
+        thumbColor="#f4f1ea"
+        thumbOnColor="#10231f"
+      />
+    </div>
+  );
+}
+
+/** A labelled field: bold label, one-line muted hint, then the control. */
+function Field({
+  id,
+  label,
+  hint,
+  aside,
+  children,
+}: {
+  id: string;
+  label: ReactNode;
+  hint?: ReactNode;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="set-row">
+      <div className="set-text">
+        <label htmlFor={id} className="set-label">
+          {label}
+        </label>
+        {hint && (
+          <p className="set-hint" id={`${id}-hint`}>
+            {hint}
+          </p>
+        )}
+      </div>
+      <div className="set-control">{children}</div>
+      {aside}
+    </div>
+  );
+}
+
+/** A dropdown that always keeps the saved value, even if it is not in the list. */
+function Choice({
+  id,
+  value,
+  options,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  options: { id: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  const known = options.some((option) => option.id === value.toLowerCase());
+  return (
+    <select
+      id={id}
+      className="set-select"
+      aria-describedby={`${id}-hint`}
+      value={known ? value.toLowerCase() : value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {!known && value && <option value={value}>{value} (current)</option>}
+      {options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: SettingsFormProps) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [section, setSection] = useState<SectionId>(initialSection ?? "account");
+  useEffect(() => {
+    if (initialSection) setSection(initialSection);
+  }, [initialSection]);
+  const [showKey, setShowKey] = useState(false);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [brainNote, setBrainNote] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    getSettings()
+      .then((loaded) => {
+        if (alive) setSettings(loaded);
+      })
+      .catch((err: unknown) => {
+        if (alive) setError(errorText(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  function patch(partial: Partial<Settings>) {
+    setSettings((current) => (current ? { ...current, ...partial } : current));
+  }
+
+  async function onSave(event: FormEvent) {
+    event.preventDefault();
+    if (!settings) return;
+    setError("");
+    setStatus("");
+    try {
+      const saved = await saveSettings(settings);
+      setSettings(saved);
+      onSaved(saved);
+      setStatus("Saved on this PC.");
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  if (!settings) {
+    return <p className="hint">{error || "Loading settings…"}</p>;
+  }
+
+  const current = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
+
+  return (
+    <form className="settings settings-shell" onSubmit={onSave}>
+      <nav className="settings-nav" aria-label="Settings sections">
+        {SECTIONS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`settings-nav-item orb-plain${section === item.id ? " is-active" : ""}`}
+            aria-current={section === item.id ? "page" : undefined}
+            onClick={() => setSection(item.id)}
+          >
+            {item.title}
+          </button>
+        ))}
+      </nav>
+
+      <div className="settings-main">
+        <div className="settings-scroll">
+          <header className="settings-head">
+            <h2>{current.title}</h2>
+            <p className="set-hint">{current.hint}</p>
+          </header>
+
+          {section === "account" && (
+            <div className="set-card">
+              <Field id="api-key" label="xAI API key" hint="Stored only in your Windows user folder. Used for chat, speech-to-text and text-to-speech.">
+                <div className="key-row">
+                  <input
+                    id="api-key"
+                    type={showKey ? "text" : "password"}
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-describedby="api-key-hint"
+                    value={settings.apiKey}
+                    onChange={(event) => patch({ apiKey: event.target.value })}
+                  />
+                  <button type="button" aria-pressed={showKey} onClick={() => setShowKey((value) => !value)}>
+                    {showKey ? "Hide" : "Show"}
+                  </button>
+                </div>
+              </Field>
+              <Field id="model" label="Model" hint="The Grok model for chat. grok-4.7 is the default.">
+                <Choice id="model" value={settings.model} options={MODELS} onChange={(model) => patch({ model })} />
+              </Field>
+              <div className="set-inline-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void openUrl(CONSOLE_URL).catch((err: unknown) => setError(errorText(err)));
+                  }}
+                >
+                  Open console.x.ai
+                </button>
+              </div>
+            </div>
+          )}
+
+          {section === "voice" && (
+            <div className="set-card">
+              <Field id="voice" label="Voice" hint="The xAI voice Kibo speaks with.">
+                <Choice id="voice" value={settings.voiceId} options={VOICES} onChange={(voiceId) => patch({ voiceId })} />
+              </Field>
+              <SettingSwitch
+                id="ptt-right-shift"
+                checked={settings.pttRightShift !== false}
+                onChange={(checked) => patch({ pttRightShift: checked })}
+                hint="Hold Right Shift anywhere, even while Kibo is in the background, and release to send. Left Shift and a quick tap (a capital letter) never start it. Ctrl+Shift+V still works."
+              >
+                Push-to-Talk (Hold Right Shift)
+              </SettingSwitch>
+              <SettingSwitch
+                id="talk-mode"
+                checked={settings.talkMode === "toggle"}
+                onChange={(checked) => patch({ talkMode: checked ? "toggle" : "hold" })}
+                hint="Otherwise, hold Right Shift while you talk."
+              >
+                Tap Right Shift to start and stop
+              </SettingSwitch>
+              <SettingSwitch id="mute" checked={settings.muted} onChange={(checked) => patch({ muted: checked })} hint="Replies stay text only.">
+                Mute spoken replies
+              </SettingSwitch>
+            </div>
+          )}
+
+          {section === "companion" && (
+            <div className="set-card">
+              <fieldset className="character-picker">
+                <legend className="set-label">Character</legend>
+                <p className="set-hint">Who sits on your desktop.</p>
+                <div role="radiogroup" aria-label="Character" className="character-options">
+                  {CHARACTERS.map((character) => (
+                    <label key={character.id} className="character-option">
+                      <input
+                        type="radio"
+                        name="character"
+                        value={character.id}
+                        checked={(settings.skin || DEFAULT_CHARACTER) === character.id}
+                        onChange={() => patch({ skin: character.id })}
+                      />
+                      <span className="character-name">{character.name}</span>
+                      {character.description && <span className="character-note">{character.description}</span>}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              {characterById(settings.skin || DEFAULT_CHARACTER).type === "fluffy" && (
+                <fieldset className="character-picker">
+                  <legend className="set-label">Moods and gestures</legend>
+                  <p className="set-hint">
+                    Play one on your companion. Hover over it to make it wave and look at your cursor, click to poke it, double-click to hop.
+                  </p>
+                  <div className="fluffy-play">
+                    {FLUFFY_EMOTIONS.map((kind) => (
+                      <button key={kind} type="button" onClick={() => fluffyPlay(kind)}>
+                        {kind[0].toUpperCase() + kind.slice(1)}
+                      </button>
+                    ))}
+                    <button type="button" onClick={() => fluffyPreview("ball")}>
+                      Fur ball
+                    </button>
+                    {FLUFFY_GESTURES.map((kind) => (
+                      <button key={kind} type="button" onClick={() => fluffyPlay(kind)}>
+                        {kind[0].toUpperCase() + kind.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+              {characterById(settings.skin || DEFAULT_CHARACTER).type === "fluffy" && (
+                <fieldset className="character-picker">
+                  <legend className="set-label">Preview feelings</legend>
+                  <p className="set-hint">Plays each feeling on your companion in turn, then the fur ball it curls into while Kibo thinks.</p>
+                  <FluffyPreviewControl />
+                </fieldset>
+              )}
+              <Field
+                id="companion-scale"
+                label={
+                  <>
+                    Companion size <span className="companion-size-value">{settings.companionScale ?? 100}%</span>
+                  </>
+                }
+                hint="50% to 200%. Changes live."
+              >
+                <input
+                  id="companion-scale"
+                  type="range"
+                  min={50}
+                  max={200}
+                  step={10}
+                  value={settings.companionScale ?? 100}
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    patch({ companionScale: value });
+                    void saveSettings({ ...settings, companionScale: value }).then(onSaved).catch(() => undefined);
+                  }}
+                />
+              </Field>
+              <SettingSwitch
+                id="companion-motion"
+                checked={settings.companionMotion !== false}
+                onChange={(checked) => patch({ companionMotion: checked })}
+                hint="Off gives a calm companion that stays put."
+              >
+                Companion motion: toss the orb around and let it fall back onto the taskbar
+              </SettingSwitch>
+              <SettingSwitch id="show-eyes" checked={settings.showEyes === true} onChange={(checked) => patch({ showEyes: checked })}>
+                Show eyes on the orb
+              </SettingSwitch>
+              <SettingSwitch
+                id="glass-background"
+                checked={settings.glassBackground !== false}
+                onChange={(checked) => patch({ glassBackground: checked })}
+                hint="Slowly drifting light orbs under dark glass behind the chat. Off brings back the Grain glow background."
+              >
+                Ambient glass background
+              </SettingSwitch>
+              <Field id="glass-shape" label="Ambient look" hint="Drift is the dark navy default; Halo is a brighter centred glow, dimmed more for readability.">
+                <select
+                  id="glass-shape"
+                  className="set-select"
+                  value={settings.glassShape === "egg" ? "egg" : "drops"}
+                  disabled={settings.glassBackground === false}
+                  onChange={(event) => patch({ glassShape: event.target.value === "egg" ? "egg" : "drops" })}
+                >
+                  <option value="drops">Drift</option>
+                  <option value="egg">Halo</option>
+                </select>
+              </Field>
+            </div>
+          )}
+
+          {section === "about" && (
+            <div className="set-card">
+              <Field id="about" label="About me" hint="Sent with every message so Grok knows your setup. Clear it if you don't want that.">
+                <textarea
+                  id="about"
+                  rows={10}
+                  aria-describedby="about-hint"
+                  value={settings.aboutMe}
+                  onChange={(event) => patch({ aboutMe: event.target.value })}
+                />
+              </Field>
+            </div>
+          )}
+
+          {section === "shortcuts" && (
+            <ActionsEditor abilities={abilities} settings={settings} onChange={(saved) => { setSettings(saved); onSaved(saved); }} />
+          )}
+
+          {section === "permissions" && <PermissionsTab />}
+
+          {section === "connectors" && <ConnectorsTab />}
+
+          {section === "advanced" && (
+            <div className="set-card">
+              <SettingSwitch
+                id="autohide"
+                checked={settings.autohideFullscreen}
+                onChange={(checked) => patch({ autohideFullscreen: checked })}
+              >
+                Fade out when a fullscreen app is in front
+              </SettingSwitch>
+              <SettingSwitch id="login-start" checked={settings.launchAtLogin} onChange={(checked) => patch({ launchAtLogin: checked })}>
+                Start Kibo when Windows starts
+              </SettingSwitch>
+              <SettingSwitch
+                id="allow-analysis"
+                checked={settings.allowWindowAnalysis !== false}
+                onChange={(checked) => patch({ allowWindowAnalysis: checked })}
+                hint="Kibo captures a window only when you ask, and sends the picture to xAI with your question. It is never saved."
+              >
+                Allow window analysis
+              </SettingSwitch>
+              <SettingSwitch id="circle-snip" checked={settings.circleSnip !== false} onChange={(checked) => patch({ circleSnip: checked })}>
+                Circle to snip (Ctrl+Shift + draw)
+              </SettingSwitch>
+              <SettingSwitch
+                id="offer-help"
+                checked={settings.offerHelp !== false}
+                onChange={(checked) => patch({ offerHelp: checked })}
+                hint="Kibo only asks; nothing is captured unless you say yes."
+              >
+                Offer help when something goes wrong
+              </SettingSwitch>
+              <SettingSwitch
+                id="brain-api"
+                checked={settings.brainApi === true}
+                onChange={(checked) => patch({ brainApi: checked })}
+                hint="Other apps on this PC can talk to Grok through Kibo. Off by default."
+              >
+                Let other apps use Kibo's brain (local only)
+              </SettingSwitch>
+              {settings.brainApi === true && (
+                <div className="brain-row">
+                  <label htmlFor="brain-port">Port</label>
+                  <input
+                    id="brain-port"
+                    inputMode="numeric"
+                    value={String(settings.brainPort ?? 7741)}
+                    onChange={(event) => {
+                      const port = Number.parseInt(event.target.value.replace(/\D/g, ""), 10);
+                      patch({ brainPort: Number.isFinite(port) ? Math.min(port, 65535) : 7741 });
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={!settings.brainToken}
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(settings.brainToken)
+                        .then(() => setBrainNote("Token copied. Paste it as the API key in the other app."))
+                        .catch(() => setBrainNote("Couldn't copy the token."));
+                    }}
+                  >
+                    Copy token
+                  </button>
+                  <p className="brain-note">
+                    {brainNote ||
+                      (settings.brainToken
+                        ? `Other apps use http://127.0.0.1:${settings.brainPort ?? 7741}/v1 with this token.`
+                        : "Save to create a token.")}
+                  </p>
+                </div>
+              )}
+              <div className="set-inline-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void clearHistory()
+                      .then(() => {
+                        onCleared();
+                        setStatus("History cleared.");
+                      })
+                      .catch((err: unknown) => setError(errorText(err)));
+                  }}
+                >
+                  Clear history
+                </button>
+                <button type="button" className="danger" onClick={() => void quitApp()}>
+                  Quit Kibo
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {section !== "permissions" && section !== "shortcuts" && section !== "connectors" && (
+        <div className="settings-actions settings-footer">
+          <button type="submit">Save</button>
+          {status && (
+            <p className="status" aria-live="polite">
+              {status}
+            </p>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        )}
+      </div>
+    </form>
+  );
+}

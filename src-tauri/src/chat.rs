@@ -1,0 +1,433 @@
+//! Streams one Grok reply from xAI's OpenAI-compatible chat endpoint.
+//!
+//! The request is `POST https://api.x.ai/v1/chat/completions` with
+//! `stream: true`. xAI answers with server-sent events. Each `data:` line
+//! is a JSON chunk; the visible words are in `choices[0].delta.content`.
+//! Reasoning text (`reasoning_content`) is ignored, and the window shows
+//! "Thinking…" until real words arrive.
+//!
+//! xAI also has a newer Responses API. This file stays on chat completions
+//! because that is the OpenAI-compatible shape the app is built around.
+
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+
+use crate::settings::{self, CHAT_URL, DEFAULT_MODEL, Settings};
+
+/// One turn of the conversation, sent up from the React window.
+/// `image_data_url` is only set on a new user turn that has a picture.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IncomingMessage {
+    pub role: String,
+    pub content: String,
+    #[serde(default)]
+    pub image_data_url: Option<String>,
+}
+
+pub(crate) struct Outgoing {
+    pub role: String,
+    pub text: String,
+    pub image: Option<String>,
+}
+
+/// Pushed to the window as the event `chat-delta`.
+/// `id` lets the UI ignore a reply it is no longer waiting for.
+#[derive(Clone, Serialize)]
+struct ChatDelta {
+    id: u32,
+    text: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SsePiece {
+    Ignore,
+    Done,
+    Content(String),
+    StreamError(String),
+}
+
+/// Read one line from an xAI event stream.
+pub fn parse_sse_line(line: &str) -> SsePiece {
+    let line = line.trim_end_matches(['\r', '\n']).trim();
+    let Some(data) = line.strip_prefix("data:") else {
+        return SsePiece::Ignore;
+    };
+    let data = data.trim();
+    if data.is_empty() {
+        return SsePiece::Ignore;
+    }
+    if data == "[DONE]" {
+        return SsePiece::Done;
+    }
+    let Ok(value) = serde_json::from_str::<Value>(data) else {
+        return SsePiece::Ignore;
+    };
+    if let Some(message) = value
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+    {
+        return SsePiece::StreamError(format!("xAI says: {message}"));
+    }
+    match value
+        .pointer("/choices/0/delta/content")
+        .and_then(Value::as_str)
+    {
+        Some(text) if !text.is_empty() => SsePiece::Content(text.to_string()),
+        _ => SsePiece::Ignore,
+    }
+}
+
+/// Holds the tail of a chunk when a line was split across two network reads.
+#[derive(Default)]
+pub struct SseBuffer {
+    pending: String,
+}
+
+impl SseBuffer {
+    pub fn push(&mut self, chunk: &str) -> Vec<SsePiece> {
+        self.pending.push_str(chunk);
+        let mut pieces = Vec::new();
+        while let Some(index) = self.pending.find('\n') {
+            let line: String = self.pending.drain(..=index).collect();
+            let piece = parse_sse_line(&line);
+            if piece != SsePiece::Ignore {
+                pieces.push(piece);
+            }
+        }
+        pieces
+    }
+}
+
+pub fn friendly_http_error(status: u16, body: &str) -> String {
+    if status == 401 || status == 403 {
+        return "xAI rejected the API key. Open Settings and paste the key from console.x.ai."
+            .into();
+    }
+    if status == 404 {
+        return format!(
+            "xAI could not find that model. Settings should use {DEFAULT_MODEL} unless the docs list another id."
+        );
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(body.trim()) {
+        if let Some(message) = value
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+        {
+            return format!("xAI says: {message}");
+        }
+    }
+    if body.trim().is_empty() {
+        format!("xAI returned an error (HTTP {status}).")
+    } else {
+        let snippet: String = body.trim().chars().take(240).collect();
+        format!("xAI returned an error (HTTP {status}): {snippet}")
+    }
+}
+
+pub(crate) fn sanitize(messages: Vec<IncomingMessage>) -> Result<Vec<Outgoing>, String> {
+    let mut out = Vec::new();
+    for message in messages {
+        let role = message.role.trim();
+        if role != "user" && role != "assistant" {
+            return Err("Each message has to be from you or from Grok.".into());
+        }
+        let content = message.content.trim();
+        let image = clean_image(message.image_data_url.as_deref());
+        if content.is_empty() && image.is_none() {
+            continue;
+        }
+        if content.chars().count() > 8_000 {
+            return Err("A message is too long (max 8000 characters).".into());
+        }
+        out.push(Outgoing {
+            role: role.to_string(),
+            text: if content.is_empty() {
+                "What do you see in this image?".to_string()
+            } else {
+                content.to_string()
+            },
+            image,
+        });
+    }
+    if out.len() > 24 {
+        let drop_count = out.len() - 24;
+        out.drain(0..drop_count);
+    }
+    // Older turns don't need the picture again. Sending it every time is slow.
+    if let Some(last_image_at) = out.iter().rposition(|m| m.image.is_some()) {
+        for (index, message) in out.iter_mut().enumerate() {
+            if index != last_image_at {
+                message.image = None;
+            }
+        }
+    }
+    if out.last().map(|m| m.role.as_str()) != Some("user") {
+        return Err("Type a message first.".into());
+    }
+    Ok(out)
+}
+
+/// Only data-URLs we created ourselves. No remote image fetches.
+fn clean_image(value: Option<&str>) -> Option<String> {
+    let value = value?.trim();
+    let ok = value.starts_with("data:image/png;base64,")
+        || value.starts_with("data:image/jpeg;base64,")
+        || value.starts_with("data:image/webp;base64,")
+        || value.starts_with("data:image/gif;base64,");
+    if ok && value.len() < 12_000_000 {
+        Some(value.to_string())
+    } else {
+        None
+    }
+}
+
+fn system_text(user_name: &str, about_me: &str) -> String {
+    let mut text = String::from(
+        "You are Grok, a concise desktop companion in a small always-on-top window. \
+         Keep replies short and plain unless the user asks for more.",
+    );
+    let name = user_name.trim();
+    if !name.is_empty() {
+        text.push_str("\nThe user's name is ");
+        text.push_str(name);
+        text.push('.');
+    }
+    let about = about_me.trim();
+    if !about.is_empty() {
+        text.push_str("\n\nAbout the user, from their own note:\n");
+        text.push_str(about);
+    }
+    text
+}
+
+fn message_json(role: &str, text: &str, image: Option<&str>) -> Value {
+    match image {
+        Some(url) => serde_json::json!({
+            "role": role,
+            "content": [
+                { "type": "image_url", "image_url": { "url": url } },
+                { "type": "text", "text": text }
+            ]
+        }),
+        None => serde_json::json!({ "role": role, "content": text }),
+    }
+}
+
+pub(crate) fn transport_error(err: &reqwest::Error) -> String {
+    // The debug line goes to the terminal running `npm run tauri dev`.
+    // reqwest does not include the API key in that message.
+    eprintln!("Kibo: xAI request failed: {err}");
+    if err.is_timeout() {
+        "xAI took too long to answer. Try again.".into()
+    } else {
+        "Couldn't reach api.x.ai. Check your internet connection.".into()
+    }
+}
+
+#[tauri::command]
+pub async fn ask_grok(
+    app: AppHandle,
+    request_id: u32,
+    messages: Vec<IncomingMessage>,
+    research: bool,
+    context: Option<Vec<crate::tools::ContextFile>>,
+) -> Result<(), String> {
+    let settings = settings::load(&app)?.normalized();
+    if settings.api_key.is_empty() {
+        return Err("Add your xAI API key in Settings. Create one at https://console.x.ai.".into());
+    }
+    if let Some(message) = settings.model_error() {
+        return Err(message);
+    }
+    let history = sanitize(messages)?;
+    let (handle, registration) = futures_util::future::AbortHandle::new_pair();
+    RUNNING.lock().expect("chat").insert(request_id, handle);
+    let host = crate::tools::AppHost { app: app.clone(), request_id };
+    let task = futures_util::future::Abortable::new(
+        crate::responses::ask(&host, &settings, history, research, context.unwrap_or_default()),
+        registration,
+    );
+    let result = task.await;
+    RUNNING.lock().expect("chat").remove(&request_id);
+    result.unwrap_or_else(|_| Err(STOPPED.into()))
+}
+
+/// Requests in flight, so the checklist's Stop button can end one.
+static RUNNING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, futures_util::future::AbortHandle>>> =
+    std::sync::LazyLock::new(Default::default);
+pub const STOPPED: &str = "Stopped.";
+
+/// Let the checklist's Stop reach work started elsewhere (the local brain API).
+pub fn track(request_id: u32, handle: futures_util::future::AbortHandle) {
+    RUNNING.lock().expect("chat").insert(request_id, handle);
+}
+
+pub fn untrack(request_id: u32) {
+    RUNNING.lock().expect("chat").remove(&request_id);
+}
+
+/// Stop a reply that is still coming in. Dropping the stream closes the connection to xAI.
+#[tauri::command]
+pub fn cancel_request(request_id: u32) -> bool {
+    match RUNNING.lock().expect("chat").remove(&request_id) {
+        Some(handle) => {
+            handle.abort();
+            true
+        }
+        None => false,
+    }
+}
+
+#[allow(dead_code)]
+async fn stream_reply(
+    app: &AppHandle,
+    request_id: u32,
+    settings: &Settings,
+    history: Vec<Outgoing>,
+) -> Result<(), String> {
+    let mut messages = Vec::with_capacity(history.len() + 1);
+    messages.push(message_json("system", &system_text(&settings.user_name, &settings.about_me), None));
+    for turn in &history {
+        messages.push(message_json(&turn.role, &turn.text, turn.image.as_deref()));
+    }
+    let body = serde_json::json!({
+        "model": settings.model,
+        "messages": messages,
+        "stream": true,
+    });
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(180))
+        .build()
+        .map_err(|err| format!("Could not start the network client: {err}"))?;
+
+    let response = client
+        .post(CHAT_URL)
+        .bearer_auth(&settings.api_key)
+        .header("user-agent", "Kibo/0.9.0")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|err| transport_error(&err))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let code = status.as_u16();
+        let body = response.text().await.unwrap_or_default();
+        return Err(friendly_http_error(code, &body));
+    }
+
+    let mut buffer = SseBuffer::default();
+    let mut stream = response.bytes_stream();
+    let mut any_text = false;
+
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|err| transport_error(&err))?;
+        let text = String::from_utf8_lossy(&bytes);
+        let mut batch = String::new();
+        for piece in buffer.push(&text) {
+            match piece {
+                SsePiece::Content(part) => batch.push_str(&part),
+                SsePiece::Done => {
+                    emit_batch(app, request_id, &batch)?;
+                    return Ok(());
+                }
+                SsePiece::StreamError(message) => return Err(message),
+                SsePiece::Ignore => {}
+            }
+        }
+        if !batch.is_empty() {
+            any_text = true;
+            emit_batch(app, request_id, &batch)?;
+        }
+    }
+
+    if any_text {
+        Ok(())
+    } else {
+        Err("Grok sent an empty reply. Try again.".into())
+    }
+}
+
+fn emit_batch(app: &AppHandle, request_id: u32, text: &str) -> Result<(), String> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    app.emit(
+        "chat-delta",
+        ChatDelta {
+            id: request_id,
+            text: text.to_string(),
+        },
+    )
+    .map_err(|err| format!("Could not update the chat window: {err}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_content_and_ignores_reasoning() {
+        let reasoning = r#"data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#;
+        assert_eq!(parse_sse_line(reasoning), SsePiece::Ignore);
+        let word = r#"data: {"choices":[{"delta":{"content":"Hi"}}]}"#;
+        assert_eq!(parse_sse_line(word), SsePiece::Content("Hi".into()));
+        assert_eq!(parse_sse_line("data: [DONE]"), SsePiece::Done);
+        assert_eq!(parse_sse_line(""), SsePiece::Ignore);
+    }
+
+    #[test]
+    fn rejoins_a_line_split_across_chunks() {
+        let mut buffer = SseBuffer::default();
+        let first = buffer.push("data: {\"choices\":[{\"delta\":{\"content\":\"Hel");
+        assert!(first.is_empty());
+        let second = buffer.push("lo\"}}]}\n");
+        assert_eq!(second, vec![SsePiece::Content("Hello".into())]);
+    }
+
+    #[test]
+    fn auth_errors_do_not_echo_the_response_body() {
+        let message =
+            friendly_http_error(401, "{\"error\":{\"message\":\"bad\"},\"key\":\"secret\"}");
+        assert!(message.contains("API key"));
+        assert!(!message.contains("secret"));
+    }
+
+    #[test]
+    fn other_errors_use_xai_message() {
+        let message = friendly_http_error(400, "{\"error\":{\"message\":\"model is retired\"}}");
+        assert_eq!(message, "xAI says: model is retired");
+    }
+
+    #[test]
+    fn drops_old_turns_and_requires_a_user_message() {
+        let mut messages = Vec::new();
+        // 0 is "user", so an odd count ends on a user message.
+        for index in 0..31 {
+            messages.push(IncomingMessage {
+                role: if index % 2 == 0 { "user" } else { "assistant" }.into(),
+                content: format!("m{index}"),
+                image_data_url: None,
+            });
+        }
+        let clean = sanitize(messages).unwrap();
+        assert_eq!(clean.len(), 24);
+        assert_eq!(clean.last().unwrap().role, "user");
+        let err = sanitize(vec![IncomingMessage {
+            role: "assistant".into(),
+            content: "only a reply".into(),
+            image_data_url: None,
+        }]);
+        assert!(err.is_err());
+    }
+}

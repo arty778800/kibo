@@ -1,0 +1,1309 @@
+//! Kibo's Rust side: the window, the tray, the hotkeys, and the calls to Grok.
+//!
+//! The React code draws the orb. This file is the part that has to talk to
+//! Windows: keep the window on top, hide it, sit in the tray, and start the
+//! background jobs (PC status, fullscreen fade).
+
+mod actions;
+mod arrange;
+mod apps;
+mod brain;
+mod chat;
+mod diag;
+mod connectors;
+mod circle;
+mod dropfix;
+mod files;
+mod fullscreen;
+mod help;
+mod history;
+mod layout;
+mod mcp;
+mod media;
+mod overlay;
+mod pick;
+mod responses;
+mod rshift;
+mod selection;
+mod settings;
+mod snip;
+mod stats;
+mod tip;
+mod tools;
+mod perms;
+mod voice;
+mod winctx;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
+
+use layout::WindowMode;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
+
+/// Flags the hotkey, the tray, and the fullscreen check all share.
+struct Runtime {
+    /// the user hid the orb on purpose. Don't pop it back.
+    user_hidden: bool,
+    /// We hid it because a game was fullscreen. Show it when the game closes.
+    auto_hidden: bool,
+    /// the user asked to see the orb while a game was fullscreen.
+    pin_visible: bool,
+    /// A fade-out is in progress. The hide happens when the animation ends.
+    fading: bool,
+    /// Which size the window is right now. Needed so the orb doesn't jump.
+    mode: WindowMode,
+    /// True while the snip overlay is up, so we don't treat it as a game.
+    snipping: bool,
+}
+
+struct AppState {
+    inner: Mutex<Runtime>,
+    /// PNG from the last snip capture. The overlay window reads it once.
+    snip_png: Mutex<Option<Vec<u8>>>,
+    placed: AtomicBool,
+    quitting: AtomicBool,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(Runtime {
+                user_hidden: false,
+                auto_hidden: false,
+                pin_visible: false,
+                fading: false,
+                mode: WindowMode::Orb,
+                snipping: false,
+            }),
+            snip_png: Mutex::new(None),
+            placed: AtomicBool::new(false),
+            quitting: AtomicBool::new(false),
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // v0.8.27: a panic leaves a short crash.log (no paths, no secrets) next to settings.json.
+    diag::install_panic_hook();
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("Kibo")
+                .build(),
+        )
+        .on_permission_request(|_webview, kind| {
+            // Voice needs the mic. Clipboard actions need a read. Everything
+            // else (camera, location) stays denied.
+            use tauri::webview::{PermissionKind, PermissionResponse};
+            match kind {
+                PermissionKind::Microphone | PermissionKind::ClipboardRead => {
+                    PermissionResponse::Allow
+                }
+                _ => PermissionResponse::Deny,
+            }
+        })
+        .manage(AppState::default())
+        .manage(tip::TipState::default())
+        .manage(pick::PickState::default())
+        .setup(|app| {
+            setup_tray(app.handle())?;
+            sync_hotkeys(app.handle());
+            let handle = app.handle().clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(800));
+                if let Some(window) = handle.get_webview_window("main") {
+                    reveal(&handle, &window);
+                }
+            });
+            start_fullscreen_watch(app.handle().clone());
+            stats::start(app.handle().clone());
+            rshift::start(app.handle().clone());
+            circle::init(app.handle().clone());
+            help::init(app.handle().clone());
+            winctx::start_watch();
+            dropfix::start(app.handle().clone());
+            brain::sync(app.handle());
+            if let Ok(saved) = settings::load(app.handle()) {
+                let saved = saved.normalized();
+                layout::set_zoom_pct(saved.companion_scale);
+                layout::set_panel_size(saved.panel_width as f64, saved.panel_height as f64);
+                layout::set_preferred_panel(saved.panel_width as f64, saved.panel_height as f64);
+            }
+            app.manage(media::MediaCtl::start(app.handle().clone()));
+            // v0.8.26: MCP connectors. Status changes refresh Settings > Connectors; enabled
+            // servers connect in the background.
+            {
+                let handle = app.handle().clone();
+                mcp::set_notifier(move || {
+                    let _ = handle.emit("mcp-changed", ());
+                });
+                if let Ok(dir) = app.path().app_config_dir() {
+                    // v0.8.29: the browser connector (Playwright MCP) is added on first launch.
+                    let _ = mcp::seed_presets(&dir);
+                    tauri::async_runtime::spawn(async move { mcp::connect_enabled(&dir).await });
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // v0.8.7: a monitor or taskbar change (work area) re-checks the collapsed companion.
+    if matches!(event, WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Resized(_)) && window.label() == "main" {
+        if let Some(webview) = window.app_handle().get_webview_window("main") {
+            if let Ok(pos) = webview.outer_position() {
+                let (x, y) = clamp_chat_move(&webview, pos.x, pos.y);
+                if (x, y) != (pos.x, pos.y) {
+                    let _ = webview.set_position(PhysicalPosition::new(x, y));
+                }
+            }
+        }
+    }
+    if let WindowEvent::Moved(pos) = event {
+                // v0.8.4: an OS drag of the panel header must not push the panel off the top.
+                if window.label() == "main" {
+                    if let Some(webview) = window.app_handle().get_webview_window("main") {
+                        let (x, y) = clamp_chat_move(&webview, pos.x, pos.y);
+                        if (x, y) != (pos.x, pos.y) {
+                            let _ = webview.set_position(PhysicalPosition::new(x, y));
+                        }
+                        // v0.8.9: the companion was dragged; its foot is the anchor for the next layout.
+                        let mode = webview
+                            .app_handle()
+                            .state::<AppState>()
+                            .inner
+                            .lock()
+                            .map(|runtime| runtime.mode)
+                            .unwrap_or(WindowMode::Orb);
+                        layout::note_moved(&webview, mode);
+                    }
+                }
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let app = window.app_handle();
+                if app.state::<AppState>().quitting.load(Ordering::SeqCst) {
+                    return;
+                }
+                api.prevent_close();
+                mark_user_hidden(app);
+                let _ = window.hide();
+                let _ = app.emit("presence", "in");
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            orb_ready,
+            orb_layout,
+            set_window_mode,
+            drag_window,
+            orb_bounds,
+            orb_move,
+            orb_cursor,
+            orb_drag_step,
+            save_rest_x,
+            panel_size,
+            orb_log,
+            hotkeys_suspend,
+            hotkeys_resume,
+            hotkey_failures,
+            quit_app,
+            toggle_orb,
+            save_settings,
+            open_app_by_name,
+            end_snip,
+            take_snip_image,
+            settings::get_settings,
+            history::load_tabs,
+            history::save_tabs,
+            pick::pick_open,
+            pick::pick_current,
+            pick::pick_ready,
+            pick::pick_done,
+            selection::copy_selection,
+            history::load_history,
+            history::save_history,
+            history::clear_history,
+            chat::ask_grok,
+            responses::test_api_key,
+            voice::transcribe,
+            voice::speak,
+            files::read_drop,
+            files::file_info,
+            tools::answer_permission,
+            tools::workspace_path,
+            perms::permissions_get,
+            perms::permissions_set_rules,
+            perms::permissions_set_tool,
+            perms::permissions_set_workspace,
+            perms::permissions_add_folder,
+            perms::permissions_remove_folder,
+            perms::permissions_clear_activity,
+            perms::permissions_open_workspace,
+            connectors::connectors_get,
+            connectors::connectors_save,
+            connectors::connectors_remove,
+            connectors::connectors_add_browser,
+            connectors::connectors_set_enabled,
+            connectors::connectors_reconnect,
+            connectors::connectors_set_tool,
+            connectors::connectors_set_approval,
+            connectors::connectors_test,
+            connectors::connectors_import,
+            dropfix::drop_log,
+            files::save_document,
+            files::doc_read,
+            files::doc_open,
+            files::doc_reveal,
+            files::doc_save_to,
+            notify_user,
+            request_snip,
+            analyze_window,
+            preview_target,
+            screen_glow,
+            chat::cancel_request,
+            help::offer_current,
+            help::offer_place,
+            help::offer_answer,
+            media::media_get,
+            media::media_control,
+            tip::tip_show,
+            tip::tip_current,
+            tip::tip_hide,
+            tip::tip_place,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Kibo");
+}
+
+fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show-hide", "Show / Hide", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit_item])?;
+    let Some(icon) = app.default_window_icon().cloned() else {
+        eprintln!("Kibo: the window icon is missing, so the tray icon was not created.");
+        return Ok(());
+    };
+    TrayIconBuilder::with_id("orb")
+        .icon(icon)
+        .tooltip("Kibo")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show-hide" => toggle_window(app),
+            "quit" => exit_app(app),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
+/// Register every shortcut from Settings. Called at startup and after every save, so a change in
+/// the form takes effect immediately.
+///
+/// v0.8.15: any chord is accepted. Combinations and single keys go to the global-shortcut plugin;
+/// bare modifiers ("Right Ctrl") go to the low-level keyboard hook (rshift.rs); a chord Windows
+/// refuses is logged to ptt.log and reported to Settings (`hotkey_failures`).
+fn sync_hotkeys(app: &tauri::AppHandle) {
+    let settings = settings::load(app).unwrap_or_default().normalized();
+    rshift::TALK_ENABLED.store(settings.ptt_right_shift, Ordering::SeqCst);
+    // v0.8.13: while Settings is recording a new shortcut, nothing is registered.
+    if rshift::SUSPENDED.load(Ordering::SeqCst) {
+        return;
+    }
+    if let Err(err) = app.global_shortcut().unregister_all() {
+        eprintln!("Kibo: could not clear hotkeys ({err}).");
+    }
+    rshift::bare_clear();
+    if let Ok(mut failed) = FAILED.lock() {
+        failed.clear();
+    }
+    // v0.8.20: every shortcut comes from the one action list (src/actions.json) plus what the user set.
+    // Setting and gesture rows (circle, Right Shift talk...) have no key to bind.
+    for def in actions::all() {
+        if def.setting.is_some() {
+            continue;
+        }
+        if def.id == "analyze" && !settings.allow_window_analysis {
+            continue;
+        }
+        let chord = settings.chord_for(&def.id);
+        if chord.trim().is_empty() {
+            if def.hotkey.is_some() {
+                rshift::log(app, &format!("shortcut for {}: none", def.id));
+            }
+            continue;
+        }
+        bind(app, &def.id, &chord);
+    }
+    circle::ENABLED.store(settings.circle_snip, Ordering::SeqCst);
+    help::ENABLED.store(settings.offer_help && settings.allow_window_analysis, Ordering::SeqCst);
+    rshift::mouse_hook_changed();
+}
+
+/// A shortcut Windows would not register: the chord as saved, and why.
+#[derive(Clone, serde::Serialize)]
+struct HotkeyFailure {
+    chord: String,
+    reason: String,
+}
+
+static FAILED: Mutex<Vec<HotkeyFailure>> = Mutex::new(Vec::new());
+
+fn bind(app: &tauri::AppHandle, id: &str, chord: &str) {
+    let chord = chord.trim();
+    if chord.is_empty() {
+        rshift::log(app, &format!("shortcut for {id}: none"));
+        return;
+    }
+    if let Some(index) = rshift::bare_index(chord) {
+        if index == rshift::RIGHT_SHIFT && id == "talk" {
+            // Right Shift as push-to-talk is the hold-to-talk hook that is always installed.
+            rshift::TALK_ENABLED.store(true, Ordering::SeqCst);
+            rshift::log(app, "shortcut for talk: Right Shift (hold-to-talk hook)");
+        } else {
+            rshift::bare_bind(index, id);
+            rshift::log(app, &format!("bare key bound: {chord} -> {id} (keyboard hook, tap{})", if id == "talk" { ", hold to talk" } else { "" }));
+        }
+        return;
+    }
+    if let Err(reason) = register(app, id, chord) {
+        if let Ok(mut failed) = FAILED.lock() {
+            failed.push(HotkeyFailure { chord: chord.to_string(), reason });
+        }
+    }
+}
+
+/// What a shortcut does. `pressed` is false for the key-up of a held shortcut (only push-to-talk uses it).
+///
+/// v0.8.20: dispatch is by action id. The few actions Rust runs itself name a `native` handler in
+/// src/actions.json; every other action is run by the page through the `ability` event.
+fn run_hotkey(app: &tauri::AppHandle, id: &str, pressed: bool) {
+    let Some(def) = actions::get(id) else {
+        return;
+    };
+    match def.native.as_deref() {
+        Some("toggle") => {
+            if pressed {
+                toggle_window(app);
+            }
+        }
+        Some("talk") => {
+            // Hold to record, release to send. The page owns the microphone.
+            rshift::log(app, if pressed { "talk shortcut pressed -> ptt start" } else { "talk shortcut released -> ptt stop" });
+            let _ = app.emit("ptt", pressed);
+        }
+        Some("snip") => {
+            if pressed {
+                start_snip(app);
+            }
+        }
+        Some("analyze") => {
+            if pressed {
+                // The hotkey means the window in front right now, picked before Kibo shows.
+                let target = winctx::current_target();
+                let app = app.clone();
+                thread::spawn(move || send_shot(&app, target, true));
+            }
+        }
+        Some("palette") => {
+            if pressed {
+                open_for_page(app);
+                let _ = app.emit("open-palette", ());
+            }
+        }
+        Some("selection") => {
+            // Copy the highlighted text, then the page asks what to do with it (or does the
+            // one thing this action means: explain, summarize, translate, rewrite).
+            if pressed {
+                let app = app.clone();
+                let pick = def.pick.clone();
+                thread::spawn(move || match selection::copy(&app) {
+                    Ok(Some(text)) => {
+                        let _ = app.emit("selection", serde_json::json!({ "text": text, "pick": pick }));
+                    }
+                    Ok(None) => notify(&app, "Kibo", "Highlight some text first, then press the shortcut."),
+                    Err(err) => notify(&app, "Kibo", &err),
+                });
+            }
+        }
+        _ => {
+            if pressed {
+                if def.panel {
+                    open_for_page(app);
+                }
+                let _ = app.emit("ability", id.to_string());
+            }
+        }
+    }
+}
+
+/// A tapped bare modifier (see rshift.rs): run the shortcut it is bound to.
+pub(crate) fn run_bare_hotkey(app: &tauri::AppHandle, id: &str) {
+    run_hotkey(app, id, true);
+}
+
+/// The chord as the shortcut parser wants it ("Win" is "Super").
+fn accelerator(chord: &str) -> String {
+    settings::canonical_chord(chord)
+}
+
+fn register(app: &tauri::AppHandle, id: &str, chord: &str) -> Result<(), String> {
+    let accel = accelerator(chord);
+    let id = id.to_string();
+    let result = app.global_shortcut().on_shortcut(accel.as_str(), move |app, _shortcut, event| {
+        run_hotkey(app, &id, event.state() == ShortcutState::Pressed);
+    });
+    match result {
+        Ok(()) => {
+            rshift::log(app, &format!("hotkey registered: {chord}"));
+            Ok(())
+        }
+        Err(err) => {
+            let reason = err.to_string();
+            eprintln!("Kibo: could not register {chord} ({reason}).");
+            rshift::log(app, &format!("hotkey NOT registered: {chord} ({reason})"));
+            Err(reason)
+        }
+    }
+}
+fn start_fullscreen_watch(app: tauri::AppHandle) {
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            tick_fullscreen(&app);
+        }
+    });
+}
+
+fn reveal(app: &tauri::AppHandle, window: &WebviewWindow) {
+    if app.state::<AppState>().placed.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let rest_x = settings::load(app).ok().and_then(|s| s.orb_rest_x);
+    if let Err(err) = layout::seat_collapsed(app, window, rest_x) {
+        eprintln!("Kibo: could not place the window: {err}");
+    }
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+
+    let autohide = settings::load(app)
+        .map(|s| s.autohide_fullscreen)
+        .unwrap_or(true);
+    if autohide && fullscreen::other_app_is_fullscreen(window) {
+        let state = app.state::<AppState>();
+        let mut runtime = state.inner.lock().expect("orb state");
+        runtime.auto_hidden = true;
+        eprintln!("Kibo: staying hidden because another app is fullscreen");
+        return;
+    }
+    let _ = window.show();
+}
+
+/// v0.8.9: the current layout from `arrange`, for the page to place the slot and panel.
+#[tauri::command]
+fn orb_layout(app: tauri::AppHandle, window: WebviewWindow) -> Option<layout::PageLayout> {
+    if let Some(page) = layout::last_page_layout() {
+        return Some(page);
+    }
+    let mode = app
+        .state::<AppState>()
+        .inner
+        .lock()
+        .map(|runtime| runtime.mode)
+        .unwrap_or(layout::WindowMode::Orb);
+    let foot = layout::anchor_foot(&window, mode)?;
+    layout::place_arranged(&app, &window, mode, foot).ok()
+}
+
+#[tauri::command]
+fn orb_ready(app: tauri::AppHandle, window: WebviewWindow) -> Result<(), String> {
+    reveal(&app, &window);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_window_mode(app: tauri::AppHandle, window: WebviewWindow, mode: String) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let mut runtime = state.inner.lock().expect("orb state");
+    let prev = runtime.mode;
+    let mut next = WindowMode::parse(&mode);
+    if next.is_chat() {
+        if prev.is_chat() {
+            return Ok(prev.name().to_string());
+        }
+        // Near the bottom of the screen (on the taskbar) the chat opens upward.
+        next = if layout::chat_opens_up(&window, prev) {
+            WindowMode::ChatUp
+        } else {
+            WindowMode::Chat
+        };
+    }
+    if prev == next {
+        return Ok(next.name().to_string());
+    }
+    runtime.mode = next;
+    drop(runtime);
+    // v0.8.9: one layout function places the window for every mode, anchored at the
+    // companion's foot, which stays where it is on the screen.
+    let foot = layout::anchor_foot(&window, prev);
+    match foot {
+        Some(foot) => {
+            layout::place_arranged(&app, &window, next, foot)?;
+        }
+        None => layout::apply_mode(&window, prev, next)?,
+    }
+    // Blur only while the chat is open. Leaving it on makes dragging the
+    // little orb stutter on Windows 11 (Microsoft's blur API, not our loop).
+    // The panel is its own glass now (it unfolds out of the orb). A window-wide
+    // Mica/Acrylic would show up as a rectangle behind the growing circle.
+    set_glass(&window, false);
+    Ok(next.name().to_string())
+}
+
+/// Screen facts the companion physics needs, all in physical pixels.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkArea {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OrbBounds {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    scale: f64,
+    areas: Vec<WorkArea>,
+}
+
+#[tauri::command]
+fn orb_bounds(window: WebviewWindow) -> Result<OrbBounds, String> {
+    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    let size = window.outer_size().map_err(|e| e.to_string())?;
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let areas = window
+        .available_monitors()
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|m| {
+            let wa = m.work_area();
+            WorkArea {
+                x: wa.position.x,
+                y: wa.position.y,
+                w: wa.size.width as i32,
+                h: wa.size.height as i32,
+            }
+        })
+        .collect();
+    Ok(OrbBounds {
+        x: pos.x,
+        y: pos.y,
+        w: size.width as i32,
+        h: size.height as i32,
+        scale,
+        areas,
+    })
+}
+
+/// Move the orb window. Called every frame while it flies, so it stays tiny.
+#[tauri::command]
+fn orb_move(window: WebviewWindow, x: i32, y: i32) {
+    let (x, y) = clamp_chat_move(&window, x, y);
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
+/// v0.8.4: while the chat panel is open, keep the expanded window's top and sides inside the
+/// work area when the companion is dragged or moved.
+fn clamp_chat_move(window: &WebviewWindow, x: i32, y: i32) -> (i32, i32) {
+    let mode = window
+        .app_handle()
+        .state::<AppState>()
+        .inner
+        .lock()
+        .map(|runtime| runtime.mode)
+        .unwrap_or(WindowMode::Orb);
+    if !mode.is_chat() {
+        // v0.8.7: collapsed, keep the visible companion above the taskbar too.
+        return layout::clamp_collapsed_position(window, x, y);
+    }
+    layout::clamp_chat_position(window, x, y).unwrap_or((x, y))
+}
+
+#[derive(serde::Serialize)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+#[tauri::command]
+fn orb_cursor() -> Point {
+    let (x, y) = mouse::cursor();
+    Point { x, y }
+}
+
+#[derive(serde::Serialize)]
+struct DragStep {
+    x: i32,
+    y: i32,
+    down: bool,
+}
+
+/// One drag frame: put the window under the cursor (keeping the grab offset)
+/// and report whether the left button is still held.
+#[tauri::command]
+fn orb_drag_step(window: WebviewWindow, ox: i32, oy: i32) -> DragStep {
+    let (cx, cy) = mouse::cursor();
+    let (x, y) = (cx - ox, cy - oy);
+    let (x, y) = clamp_chat_move(&window, x, y);
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+    DragStep {
+        x,
+        y,
+        down: mouse::left_down(),
+    }
+}
+
+/// v0.8.13: Settings > Shortcuts is about to record a key press. Drop every global shortcut and
+/// the Right Shift talk hook for a moment, so pressing a combination that is already bound is
+/// captured by the form instead of running its action. Comes back by itself after 60 s.
+#[tauri::command]
+fn hotkeys_suspend(app: tauri::AppHandle) {
+    static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    rshift::SUSPENDED.store(true, Ordering::SeqCst);
+    if let Err(err) = app.global_shortcut().unregister_all() {
+        eprintln!("Kibo: could not pause hotkeys ({err}).");
+    }
+    rshift::log(&app, "shortcuts paused for recording");
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(60));
+        if GENERATION.load(Ordering::SeqCst) == generation && rshift::SUSPENDED.swap(false, Ordering::SeqCst) {
+            rshift::log(&app, "shortcuts pause timed out: restored");
+            sync_hotkeys(&app);
+        }
+    });
+}
+
+/// v0.8.13: recording is over; register everything from the saved settings again.
+#[tauri::command]
+fn hotkeys_resume(app: tauri::AppHandle) {
+    if rshift::SUSPENDED.swap(false, Ordering::SeqCst) {
+        rshift::log(&app, "shortcuts resumed");
+    }
+    sync_hotkeys(&app);
+}
+
+/// v0.8.15: chords from Settings that Windows would not register (another app owns them, or the
+/// parser does not know the key), with the reason. Empty when everything is in place.
+#[tauri::command]
+fn hotkey_failures() -> Vec<HotkeyFailure> {
+    FAILED.lock().map(|failed| failed.clone()).unwrap_or_default()
+}
+/// Lets the page write a line to the Kibo log (shader errors and the like).
+#[tauri::command]
+fn orb_log(app: tauri::AppHandle, text: String) {
+    rshift::log(&app, &text.chars().take(400).collect::<String>());
+}
+
+/// Remember where the orb came to rest, so the next launch puts it back there.
+#[tauri::command]
+fn save_rest_x(app: tauri::AppHandle, x: i32) -> Result<(), String> {
+    let mut settings = settings::load(&app).unwrap_or_default();
+    if settings.orb_rest_x == Some(x) {
+        return Ok(());
+    }
+    settings.orb_rest_x = Some(x);
+    settings::save(&app, &settings)
+}
+
+#[cfg(windows)]
+mod mouse {
+    #[repr(C)]
+    struct Pt {
+        x: i32,
+        y: i32,
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        unsafe fn GetCursorPos(point: *mut Pt) -> i32;
+        unsafe fn GetAsyncKeyState(vkey: i32) -> i16;
+        unsafe fn GetSystemMetrics(index: i32) -> i32;
+    }
+
+    /// Cursor in physical pixels (the app is per-monitor DPI aware).
+    pub fn cursor() -> (i32, i32) {
+        let mut p = Pt { x: 0, y: 0 };
+        unsafe { GetCursorPos(&mut p) };
+        (p.x, p.y)
+    }
+
+    /// The primary button, respecting "swap mouse buttons".
+    pub fn left_down() -> bool {
+        let swapped = unsafe { GetSystemMetrics(23) } != 0;
+        let vk = if swapped { 0x02 } else { 0x01 };
+        let state = unsafe { GetAsyncKeyState(vk) };
+        state < 0
+    }
+}
+
+#[cfg(not(windows))]
+mod mouse {
+    pub fn cursor() -> (i32, i32) {
+        (0, 0)
+    }
+    pub fn left_down() -> bool {
+        false
+    }
+}
+
+fn set_glass(window: &WebviewWindow, on: bool) {
+    if on {
+        if window_vibrancy::apply_mica(window, Some(true)).is_err() {
+            let _ = window_vibrancy::apply_acrylic(window, Some((10, 14, 22, 170)));
+        }
+    } else {
+        let _ = window_vibrancy::clear_mica(window);
+        let _ = window_vibrancy::clear_acrylic(window);
+        let _ = window_vibrancy::clear_blur(window);
+    }
+}
+
+#[tauri::command]
+fn drag_window(window: WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|err| err.to_string())
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PanelSize {
+    width: f64,
+    height: f64,
+}
+
+/// v0.8.3: the chat and settings panel size (logical px). With width/height it stores a new
+/// size (a corner drag) and resizes the open chat window, keeping the orb where it is.
+#[tauri::command]
+fn panel_size(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    width: Option<f64>,
+    height: Option<f64>,
+    save: Option<bool>,
+) -> Result<PanelSize, String> {
+    if let (Some(w), Some(h)) = (width, height) {
+        let (pref_w, pref_h) = layout::set_preferred_panel(w, h);
+        let mode = app
+            .state::<AppState>()
+            .inner
+            .lock()
+            .map(|runtime| runtime.mode)
+            .unwrap_or(WindowMode::Orb);
+        refit_chat(&app, &window, mode)?;
+        if save.unwrap_or(false) {
+            // Remember what the user picked, not a size shrunk to fit the screen.
+            let mut settings = settings::load(&app).unwrap_or_default();
+            settings.panel_width = pref_w.round() as u32;
+            settings.panel_height = pref_h.round() as u32;
+            settings::save(&app, &settings)?;
+        }
+    }
+    let (width, height) = layout::panel_size();
+    Ok(PanelSize { width, height })
+}
+
+/// v0.8.6: "Show / hide Kibo" from the command palette. Same as the toggle hotkey.
+#[tauri::command]
+fn toggle_orb(app: tauri::AppHandle) {
+    toggle_window(&app);
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    exit_app(&app);
+}
+
+/// "Open <app>" from the page (a voice command or an action). Returns what Kibo says back.
+#[tauri::command]
+async fn open_app_by_name(name: String) -> Result<String, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.len() > 60 {
+        return Err("Which app?".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || apps::open_app(&name))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+fn save_settings(app: tauri::AppHandle, mut settings: settings::Settings) -> Result<settings::Settings, String> {
+    let loaded = settings::load(&app).unwrap_or_default();
+    let previous = loaded.brain_token.clone();
+    // The panel size is only changed by dragging a corner (panel_size command); a Settings
+    // form loaded before that drag must not put the old size back.
+    settings.panel_width = loaded.panel_width;
+    settings.panel_height = loaded.panel_height;
+    // A form never carries the shortcut-migration marker; never let it trigger a second move.
+    settings.hotkeys_version = settings::HOTKEYS_VERSION;
+    brain::ensure_token(&mut settings, &previous);
+    let saved = settings::store(&app, settings)?;
+    sync_hotkeys(&app);
+    brain::sync(&app);
+    apply_login(&app, saved.launch_at_login);
+    apply_companion_scale(&app, saved.companion_scale);
+    Ok(saved)
+}
+
+/// Resize the collapsed window when Settings > Companion size changes.
+fn apply_companion_scale(app: &tauri::AppHandle, pct: u32) {
+    let old = layout::zoom();
+    layout::set_zoom_pct(pct);
+    if (layout::zoom() - old).abs() < 1e-6 {
+        return;
+    }
+    let mode = app
+        .state::<AppState>()
+        .inner
+        .lock()
+        .map(|runtime| runtime.mode)
+        .unwrap_or(layout::WindowMode::Orb);
+    if let Some(window) = app.get_webview_window("main") {
+        if mode == layout::WindowMode::Orb || mode == layout::WindowMode::Menu {
+            // v0.8.9: same layout function, anchored at the companion's foot.
+            if let Some(foot) = layout::anchor_foot(&window, mode) {
+                if let Err(err) = layout::place_arranged(app, &window, mode, foot) {
+                    eprintln!("Kibo: could not resize for the companion size: {err}");
+                }
+            }
+        } else if mode.is_chat() {
+            // v0.8.4: the slider moved while the panel is open. Re-fit live, keeping the foot.
+            if let Err(err) = refit_chat_from(app, &window, mode, old) {
+                eprintln!("Kibo: could not fit the chat window: {err}");
+            }
+        }
+    }
+}
+
+/// v0.8.4: size and place the expanded chat window so the panel's top stays inside the
+/// monitor's work area, with the companion at its current size. Tells the page the shown
+/// panel size when it changed.
+fn refit_chat(app: &tauri::AppHandle, window: &WebviewWindow, mode: layout::WindowMode) -> Result<(), String> {
+    if !mode.is_chat() {
+        return Ok(());
+    }
+    refit_chat_from(app, window, mode, layout::zoom())
+}
+
+fn refit_chat_from(
+    app: &tauri::AppHandle,
+    window: &WebviewWindow,
+    mode: layout::WindowMode,
+    old_zoom: f64,
+) -> Result<(), String> {
+    if !mode.is_chat() {
+        return Ok(());
+    }
+    let before = layout::panel_size();
+    let _ = old_zoom;
+    if let Some(foot) = layout::anchor_foot(window, mode) {
+        layout::place_arranged(app, window, mode, foot)?;
+    }
+    let after = layout::panel_size();
+    if (before.0 - after.0).abs() > 0.5 || (before.1 - after.1).abs() > 0.5 {
+        let _ = app.emit(
+            "panel-size",
+            PanelSize {
+                width: after.0,
+                height: after.1,
+            },
+        );
+    }
+    Ok(())
+}
+
+
+fn apply_login(app: &tauri::AppHandle, enabled: bool) {
+    use tauri_plugin_autostart::ManagerExt;
+    let result = if enabled {
+        app.autolaunch().enable()
+    } else {
+        app.autolaunch().disable()
+    };
+    if let Err(err) = result {
+        eprintln!("Kibo: could not change the Windows startup setting ({err}).");
+    }
+}
+
+fn exit_app(app: &tauri::AppHandle) {
+    app.state::<AppState>().quitting.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+fn mark_user_hidden(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let mut runtime = state.inner.lock().expect("orb state");
+    runtime.user_hidden = true;
+    runtime.auto_hidden = false;
+    runtime.pin_visible = false;
+    runtime.fading = false;
+}
+
+fn show_window(window: &WebviewWindow, focus: bool) {
+    let _ = layout::pull_fully_on_screen(window);
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_always_on_top(true);
+    if focus {
+        let _ = window.set_focus();
+    }
+}
+
+/// v0.8.6: a global shortcut that needs the panel (palette, bound abilities). Shows the orb
+/// if it was hidden, and brings the window forward so the page gets the keyboard.
+fn open_for_page(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    {
+        let state = app.state::<AppState>();
+        let mut runtime = state.inner.lock().expect("orb state");
+        runtime.user_hidden = false;
+        runtime.auto_hidden = false;
+        runtime.fading = false;
+    }
+    show_window(&window, true);
+    let _ = app.emit("presence", "in");
+}
+
+fn toggle_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let visible = window.is_visible().unwrap_or(false);
+    let fullscreen = fullscreen::other_app_is_fullscreen(&window);
+    let state = app.state::<AppState>();
+    let mut runtime = state.inner.lock().expect("orb state");
+    if visible {
+        runtime.user_hidden = true;
+        runtime.auto_hidden = false;
+        runtime.pin_visible = false;
+        runtime.fading = false;
+        drop(runtime);
+        let _ = app.emit("presence", "in");
+        let _ = window.hide();
+    } else {
+        runtime.user_hidden = false;
+        runtime.auto_hidden = false;
+        runtime.pin_visible = fullscreen;
+        runtime.fading = false;
+        drop(runtime);
+        show_window(&window, true);
+        let _ = app.emit("presence", "in");
+        glow_cursor_screen();
+    }
+}
+
+fn tick_fullscreen(app: &tauri::AppHandle) {
+    let Ok(settings) = settings::load(app) else {
+        return;
+    };
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let state = app.state::<AppState>();
+    let snipping = state.inner.lock().expect("orb state").snipping;
+    if snipping {
+        return;
+    }
+    let fullscreen = fullscreen::other_app_is_fullscreen(&window);
+    let visible = window.is_visible().unwrap_or(false);
+    let mut runtime = state.inner.lock().expect("orb state");
+
+    if !settings.autohide_fullscreen {
+        runtime.pin_visible = false;
+        if runtime.auto_hidden {
+            runtime.auto_hidden = false;
+            runtime.fading = false;
+            drop(runtime);
+            show_window(&window, false);
+            let _ = app.emit("presence", "in");
+        }
+        return;
+    }
+
+    if runtime.pin_visible {
+        if !fullscreen {
+            runtime.pin_visible = false;
+        }
+        return;
+    }
+
+    if runtime.user_hidden || runtime.fading {
+        return;
+    }
+
+    if fullscreen && visible {
+        runtime.auto_hidden = true;
+        runtime.fading = true;
+        drop(runtime);
+        eprintln!("Kibo: fading out for a fullscreen app");
+        let _ = app.emit("presence", "out");
+        let app2 = app.clone();
+        let window2 = window.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(360));
+            let state = app2.state::<AppState>();
+            let mut runtime = state.inner.lock().expect("orb state");
+            if runtime.auto_hidden {
+                runtime.fading = false;
+                drop(runtime);
+                let _ = window2.hide();
+            }
+        });
+        return;
+    }
+
+    if !fullscreen && runtime.auto_hidden {
+        runtime.auto_hidden = false;
+        runtime.fading = false;
+        drop(runtime);
+        eprintln!("Kibo: fullscreen app is gone, fading the orb back in");
+        show_window(&window, false);
+        let _ = app.emit("presence", "in");
+    }
+}
+
+#[tauri::command]
+fn request_snip(app: tauri::AppHandle) {
+    start_snip(&app);
+}
+
+fn start_snip(app: &tauri::AppHandle) {
+    {
+        let state = app.state::<AppState>();
+        let mut runtime = state.inner.lock().expect("orb state");
+        if runtime.snipping {
+            return;
+        }
+        runtime.snipping = true;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.hide();
+        }
+        // One beat so the orb is gone before the pixels are copied.
+        thread::sleep(Duration::from_millis(140));
+        match snip::capture_primary_png() {
+            Ok(png) => {
+                *app.state::<AppState>().snip_png.lock().expect("snip") = Some(png);
+                if let Err(err) = open_snip_window(&app) {
+                    eprintln!("Kibo: {err}");
+                    finish_snip_window(&app);
+                    let _ = app.emit("snip-error", err);
+                }
+            }
+            Err(err) => {
+                eprintln!("Kibo: {err}");
+                finish_snip_window(&app);
+                let _ = app.emit("snip-error", err);
+            }
+        }
+    });
+}
+
+fn open_snip_window(app: &tauri::AppHandle) -> Result<(), String> {
+    if app.get_webview_window("snip").is_some() {
+        return Ok(());
+    }
+    let monitor = app
+        .primary_monitor()
+        .map_err(|err| err.to_string())?
+        .ok_or("No monitor.")?;
+    let window = WebviewWindowBuilder::new(app, "snip", WebviewUrl::default())
+        .title("Snip")
+        .decorations(false)
+        .always_on_top(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .focused(true)
+        .visible(true)
+        .build()
+        .map_err(|err| format!("Could not open the snip overlay: {err}"))?;
+    let pos = monitor.position();
+    let size = monitor.size();
+    let _ = window.set_position(PhysicalPosition::new(pos.x, pos.y));
+    let _ = window.set_size(PhysicalSize::new(size.width, size.height));
+    Ok(())
+}
+
+fn finish_snip_window(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    state.inner.lock().expect("orb state").snipping = false;
+    if let Some(window) = app.get_webview_window("main") {
+        show_window(&window, true);
+        let _ = app.emit("presence", "in");
+    }
+}
+
+#[tauri::command]
+fn end_snip(app: tauri::AppHandle) {
+    finish_snip_window(&app);
+}
+
+#[tauri::command]
+fn take_snip_image(app: tauri::AppHandle) -> Result<String, String> {
+    let png = app
+        .state::<AppState>()
+        .snip_png
+        .lock()
+        .expect("snip")
+        .take()
+        .ok_or("The capture is gone. Try the snip hotkey again.")?;
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::STANDARD.encode(png))
+}
+
+/// Capture `target` and hand it to the page as `window-shot`, or say why not.
+fn send_shot(app: &tauri::AppHandle, target: Option<isize>, outline: bool) {
+    let shot = target.ok_or_else(|| winctx::NO_WINDOW.to_string()).and_then(|target| {
+        if outline {
+            show_target(app, target);
+        }
+        winctx::shoot(target)
+    });
+    match shot {
+        Ok(shot) => {
+            let _ = app.emit("window-shot", shot);
+        }
+        Err(err) => {
+            let _ = app.emit("window-shot-error", err);
+        }
+    }
+}
+
+/// Glow around `target` for a moment so the user sees what Kibo is about to look at, then take
+/// the glow away before the capture (PrintWindow never sees it, but BitBlt fallback would).
+pub(crate) fn show_target(app: &tauri::AppHandle, target: isize) {
+    let Some(rect) = winctx::frame_rect(target) else { return };
+    let (title, _) = winctx::describe(target);
+    let _ = app.emit("capture-target", serde_json::json!({ "title": title }));
+    let already = overlay::outline_visible() == Some(rect);
+    overlay::outline_show(rect);
+    thread::sleep(Duration::from_millis(if already { 250 } else { 600 }));
+    overlay::outline_hide();
+    thread::sleep(Duration::from_millis(180));
+}
+
+/// "Analyze this window" from the chat, the menu, a spoken phrase or the help bubble: the
+/// given window, or else the last window the user used that isn't Kibo. Only runs when asked; the
+/// picture is never written to disk.
+#[tauri::command]
+async fn analyze_window(app: tauri::AppHandle, hwnd: Option<isize>) -> Result<winctx::WindowShot, String> {
+    let settings = settings::load(&app).unwrap_or_default();
+    if !settings.allow_window_analysis {
+        return Err("Window analysis is off. Turn on \"Allow window analysis\" in Settings.".into());
+    }
+    let target = hwnd
+        .filter(|raw| winctx::usable_target(*raw))
+        .or_else(winctx::last_target)
+        .ok_or_else(|| winctx::NO_WINDOW.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        show_target(&app, target);
+        winctx::shoot(target)
+    })
+    .await
+    .map_err(|err| format!("The capture stopped: {err}"))?
+}
+
+/// On a PC with more than one monitor, glow briefly around the monitor the cursor is on, so
+/// it's clear which screen Kibo is about to work with. Checked only when Kibo is invoked.
+pub(crate) fn glow_cursor_screen() {
+    let Some(rect) = cursor_monitor() else { return };
+    // The outline overlay draws its line MARGIN px inside the rectangle it's given plus the
+    // margin, so shrinking by MARGIN puts the glow right at the monitor's edges.
+    let m = overlay::MARGIN;
+    let inner = (rect.0 + m, rect.1 + m, rect.2 - m, rect.3 - m);
+    if overlay::outline_visible().is_some() {
+        return; // an analyze outline is on screen; leave it alone
+    }
+    overlay::outline_show(inner);
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(900));
+        if overlay::outline_visible() == Some(inner) {
+            overlay::outline_hide();
+        }
+    });
+}
+
+#[cfg(windows)]
+fn cursor_monitor() -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CMONITORS};
+    unsafe {
+        if GetSystemMetrics(SM_CMONITORS) < 2 {
+            return None;
+        }
+        let mut point = POINT::default();
+        GetCursorPos(&mut point).ok()?;
+        let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        let r = info.rcMonitor;
+        Some((r.left, r.top, r.right, r.bottom))
+    }
+}
+
+#[cfg(not(windows))]
+fn cursor_monitor() -> Option<(i32, i32, i32, i32)> {
+    None
+}
+
+/// The page calls this when Kibo is invoked from it (a click on the companion, push-to-talk).
+#[tauri::command]
+fn screen_glow() {
+    glow_cursor_screen();
+}
+
+/// Hovering "Analyze window": outline the window that would be captured, until the pointer
+/// leaves. Costs nothing when not hovering.
+#[tauri::command]
+fn preview_target(app: tauri::AppHandle, on: bool) {
+    if !on {
+        overlay::outline_hide();
+        return;
+    }
+    let allowed = settings::load(&app).map(|s| s.allow_window_analysis).unwrap_or(true);
+    if let Some(rect) = winctx::last_target().filter(|_| allowed).and_then(winctx::frame_rect) {
+        overlay::outline_show(rect);
+    }
+}
+
+pub fn notify(app: &tauri::AppHandle, title: &str, body: &str) {
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
+#[tauri::command]
+fn notify_user(app: tauri::AppHandle, title: String, body: String) {
+    notify(&app, &title, &body);
+    let _ = app.emit("orb-alert", true);
+}

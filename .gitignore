@@ -1,0 +1,65 @@
+# Dependencies and build output
+node_modules/
+dist/
+dist-ssr/
+target/
+src-tauri/target/
+src-tauri/gen/schemas
+# Old prebuilt libraries no longer used by the build; keep out of git
+src-tauri/vendor/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+ptt.log
+
+# Backups, scratch and archives
+*.bak
+*.bak-*
+*.orig
+*.tmp
+*.old
+*.zip
+*.tgz
+*.local
+
+# Environment files and anything that could hold a key or personal data
+.env
+.env.*
+!.env.example
+settings.json
+history.json
+*.pem
+*.key
+secrets*
+
+# Screenshots and recordings from testing (app icons and companion art stay tracked)
+*.png
+!src-tauri/icons/*.png
+!public/*.png
+!src/assets/characters/*/*.png
+
+# Editors
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Browser automation output from testing
+.playwright-mcp/
+
+# OS files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/

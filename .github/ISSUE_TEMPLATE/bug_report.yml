@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in Kibo isn't working as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Do not include your xAI API key, the brain token, or your settings.json.**
+  - type: input
+    id: version
+    attributes:
+      label: Kibo version
+      placeholder: "0.8.9"
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows version
+      options:
+        - Windows 11
+        - Windows 10
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or logs
+      description: Check them for personal information or keys before attaching.

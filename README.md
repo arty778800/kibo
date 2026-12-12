@@ -1,0 +1,120 @@
+<div align="center">
+
+<img src="docs/images/kibo-banner.jpg" alt="Kibo, the winged celestial spirit companion: three-quarter view, front view and celestial-orb ball form" width="100%">
+
+# Kibo
+
+**A live 3D voice companion for your Windows desktop, powered by the Grok API.**
+
+Hold **Right Shift** anywhere and just talk. No tabs. No copy-pasting. No losing your place.
+
+### [⬇️ Download Kibo v0.9.0 for Windows](https://github.com/arty778800/kibo/releases/latest)
+
+<sub>Windows 10 / 11 (64-bit) · 3.6 MB installer · no admin prompt · bring your own xAI API key</sub>
+
+</div>
+
+---
+
+## ✨ Why Kibo
+
+- 🎙️ **Hold Right Shift anywhere to talk.** Kibo listens only while the key is held, and Grok answers out loud with xAI text-to-speech. No wake word, no window switching. A quick tap still types a capital letter.
+- 🪽 **5 original live 3D companions.** **Kibo** (the flagship winged celestial spirit with a glowing starlight core, halo ring and orbiting spark), **Grok Bot**, **Tama**, **Ditto** and **Droid**, rendered natively in WebGL2 with real-time mood and voice animation. Toss one across the screen and it curls into a ball, rolls and bounces.
+- 👀 **Sees what you see.** Hold **Ctrl+Shift** and circle anything on screen, or highlight text in any app for instant *Explain, Summarize, Translate or Rewrite*.
+- 🗂️ **Per-chat workspaces and a fanning Doc Tray.** Every conversation keeps its own files, snips, outputs and native Windows actions. Hover a stack and the cards fan out.
+- ⚡ **1-click per-user Windows install.** A lightweight native Rust + Tauri 2 app: 3.6 MB installer, no admin prompt, and WebView2 is handled automatically.
+
+**Plus:** open apps (QuickBooks, Outlook, Excel) and web pages by voice, control music, web and X search, automatic research briefs with sources, MCP connectors, a **Ctrl+K** command palette, rebindable hotkeys, and it gets out of the way when a fullscreen game is running.
+
+## 🚀 Install in 3 steps
+
+1. **Download** [`Kibo_0.9.0_x64-setup.exe`](https://github.com/arty778800/kibo/releases/latest).
+2. **Double-click it.** It installs just for you, with no admin prompt. If SmartScreen says it protected your PC, click **More info → Run anyway** (the installer isn't code-signed yet).
+3. **Paste your xAI API key** from [console.x.ai](https://console.x.ai) when Kibo opens, then **hold Right Shift and talk.**
+
+New to Kibo? [docs/SETUP.md](docs/SETUP.md) walks through first launch, companions and troubleshooting.
+
+## 🔑 API key and billing
+
+Kibo runs on **your own xAI API key** from [console.x.ai](https://console.x.ai). API usage is billed by xAI **separately** from SuperGrok or X Premium; those subscriptions do not include API credits.
+
+The key is stored **only on your PC**, in Windows Credential Manager. It is never bundled into the app, never committed to this repo, and never sent anywhere except xAI.
+
+## ⌨️ Default shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Right Shift (hold) | Talk to Grok (push-to-talk) |
+| Ctrl+Shift (hold) + draw | Circle something on screen to ask about it |
+| Ctrl+Alt+O | Show / hide Kibo |
+| Ctrl+Alt+S | Snip part of the screen |
+| Ctrl+Alt+A | Analyze the window in front |
+| Ctrl+Alt+E | Act on highlighted text |
+| Ctrl+Shift+K | Command palette (Ctrl+K inside the panel) |
+
+Every global shortcut can be changed in **Settings > Actions & Shortcuts**.
+
+## 🔒 Privacy and security
+
+- Kibo talks **only to xAI** (`api.x.ai`) and to any MCP connector servers you add yourself. Snips and captures are sent for that request and are not saved to disk.
+- Push-to-talk records only while Right Shift is held; the keyboard hook never records or logs other keys.
+- Chat history (`%APPDATA%\com.kibo.app\history.json`) and logs stay on your PC. **Clear history** in Settings deletes the history.
+- Grok can search the web and X and open apps; it will not delete files or run commands. MCP connector calls ask first unless you change a server's approval mode.
+
+See [SECURITY.md](SECURITY.md) for reporting issues.
+
+## 🧹 Uninstall
+
+1. Turn off **Start Kibo when Windows starts** in Kibo's Settings, quit Kibo from the tray, then go to **Settings > Apps > Installed apps > Kibo > Uninstall**.
+2. To remove your data too: delete `%APPDATA%\com.kibo.app` and `Documents\Kibo`, remove the `Kibo` entries (`xai-api-key.Kibo`, `Kibo MCP`) from **Credential Manager > Windows Credentials**, and revoke the key at [console.x.ai](https://console.x.ai) if you won't use it again.
+
+## 🛠️ Build from source
+
+Needs [Node.js](https://nodejs.org) LTS, [Rust](https://rustup.rs) (stable, MSVC) and the Visual Studio 2022 C++ Build Tools (*Desktop development with C++*).
+
+```powershell
+git clone https://github.com/arty778800/kibo.git
+cd kibo
+npm install
+npm run tauri build
+```
+
+The installer lands in `src-tauri\target\release\bundle\nsis\`. The bare program is `src-tauri\target\release\kibo.exe`. For hot-reload development, run `dev.cmd` (see [DEV.md](DEV.md)).
+
+<details>
+<summary>Project structure</summary>
+
+```text
+src/                      React + TypeScript frontend
+├─ App.tsx                Chat, voice, tabs, drag-and-drop, menus
+├─ OrbStage.tsx           The companion window and its animations
+├─ ChatPopover.tsx        The chat panel (Liquid Glass popover)
+├─ DocTray.tsx            Per-chat document tray (Context and Output stacks)
+├─ characters/            Companion bank and the spirit/fur/gel/bot renderer
+└─ components/            Liquid Glass UI and other UI pieces
+src-tauri/                Rust backend (Tauri 2)
+├─ src/lib.rs             Windows, tray, hotkeys, modes
+├─ src/chat.rs            Streaming chat with xAI
+├─ src/voice.rs           Speech-to-text and text-to-speech (xAI)
+├─ src/rshift.rs          Hold Right Shift push-to-talk
+├─ src/circle.rs          Circle to snip (Ctrl+Shift + draw)
+├─ src/selection.rs       Act on highlighted text
+└─ src/snip.rs            Screen snip
+```
+
+</details>
+
+## 🙏 Credits
+
+- [Tauri](https://tauri.app) (MIT / Apache-2.0): desktop shell.
+- **Liquid Glass UI** (MIT, Jakub Antalik) on **UI SDK** (`@ui-sdk`, Apache-2.0): glass menus and controls.
+- **designs.here** "Grain glow": the animated grain background behind the panel.
+- **Avatar Lab** by Stéphane Montlouis-Calixte ([avatars.bible-strong.app](https://avatars.bible-strong.app)): the Grok Bot companion and the MIT-licensed `@bible-strong/avatar-web` renderer.
+- **Kokonut UI** (Now Playing, MIT) and **SmoothUI** (Unlock Face ID, MIT): UI components.
+- Kibo, Tama, Ditto, Droid, the companion renderer, the chat background and the tray are original work. Full notices: [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## 📄 License
+
+Copyright © 2026 arty778800. All rights reserved. See [LICENSE](LICENSE).
+
+*Kibo is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by xAI. "Grok", "Grok Bot", and "xAI" are trademarks of xAI Corp.; the Grok Bot companion is included as an unofficial fan option.*

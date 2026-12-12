@@ -1,0 +1,69 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kibo",
+  "version": "0.9.0",
+  "identifier": "com.kibo.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Kibo",
+        "width": 128,
+        "height": 128,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "closable": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "focus": false,
+        "center": false,
+        "visible": false,
+        "backgroundColor": "#00000000",
+        "dragDropEnabled": true,
+        "noRedirectionBitmap": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "arty778800",
+    "copyright": "Copyright (c) 2026 arty778800. All rights reserved.",
+    "shortDescription": "A living desktop companion for Windows: hold Right Shift to talk to Grok.",
+    "longDescription": "Kibo is a live 3D desktop companion for Windows, connected to the Grok API. Hold Right Shift to talk, circle or highlight something on screen to ask about it, and click the companion to chat.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "displayLanguageSelector": false,
+        "startMenuFolder": "Kibo"
+      }
+    }
+  }
+}

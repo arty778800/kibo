@@ -1,0 +1,27 @@
+{
+    "id":  "tama",
+    "name":  "Tama",
+    "type":  "fluffy",
+    "description":  "A round little orb with a sprout tuft and tiny tilted ears. An original fluffy friend with moods and gestures.",
+    "credits":  "Original art by arty778800.",
+    "fluffy":  "tama",
+    "fluffySize":  192,
+    "footY":  0.832,
+    "states":  {
+                   "startup":  {
+
+                               },
+                   "idle":  {
+
+                            },
+                   "listening":  {
+
+                                 },
+                   "thinking":  {
+
+                                },
+                   "talking":  {
+
+                               }
+               }
+}

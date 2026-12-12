@@ -1,0 +1,350 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { LayoutGroup, AnimatePresence, motion } from "motion/react";
+import { SpectrumBorder, type BorderState } from "@/components/orb/SpectrumBorder";
+import { OrbTip } from "./OrbTip";
+import { GrainGlow } from "@/components/GrainGlow";
+import { AmbientBackground, type AmbientShape } from "@/components/AmbientBackground";
+import { listen } from "@tauri-apps/api/event";
+import { panelSize, type PanelSize } from "./api";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Add01Icon, Cancel01Icon, Download04Icon, Settings01Icon } from "@hugeicons/core-free-icons";
+import {
+  GlassPopover,
+  GlassPopoverClose,
+  GlassPopoverContent,
+  GlassPopoverDescription,
+  GlassPopoverTitle,
+  GlassPopoverTrigger,
+} from "@/components/liquid-glass/glass-popover";
+import {
+  GlassDialog,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogTitle,
+} from "@/components/liquid-glass/glass-dialog";
+import { GlassToaster } from "@/components/liquid-glass/glass-toast";
+
+export interface ChatTabInfo {
+  id: string;
+  title: string;
+}
+
+export interface PopoverChange {
+  reason: string;
+  cancel: () => void;
+}
+
+interface ChatPopoverProps {
+  /** The chat should be showing. It unfolds from the orb once the window has grown. */
+  open: boolean;
+  /** The orb sits at the bottom of the window, so the popover opens upward. */
+  up: boolean;
+  /** v0.8.8: browser-style chat tabs, each with its own messages. */
+  tabs: ChatTabInfo[];
+  activeTab: string;
+  settingsOpen: boolean;
+  onSelectTab: (id: string) => void;
+  onCloseTab: (id: string) => void;
+  onNewTab: () => void;
+  onToggleSettings: () => void;
+  onOpenChange: (open: boolean, change: PopoverChange) => void;
+  onSettled: (open: boolean) => void;
+  /** First-run wizard, shown in a dialog instead of the popover. */
+  wizard: ReactNode | null;
+  onWizardDismiss: () => void;
+  /** The window or the app is hidden (fullscreen autohide), so the background stops. */
+  hidden?: boolean;
+  /** v0.8.16: "Hold Right Shift to talk", from the real binding. Empty: no hint. */
+  talkHint?: string;
+  /** v0.8.25: the thread has messages (or Settings is open): the background backs off so text stays readable. */
+  calm?: boolean;
+  /** v0.8.18: what the border does: calm at idle, quicker and brighter when Kibo is busy. */
+  borderState?: BorderState;
+  /** Ambient dark-glass background (default on). Off brings back Grain glow. */
+  glassBackground?: boolean;
+  glassShape?: AmbientShape;
+  /** v0.8.22: files are being dragged over Kibo. */
+  dropActive?: boolean;
+  children: ReactNode;
+}
+
+/**
+ * The chat popup, built from Liquid Glass UI's GlassPopover. The orb is the trigger:
+ * an invisible 132 px button over it, so the popover's glass grows out of the orb itself.
+ * The panel stands 4 px clear of the orb, 404 by 520 px, where the old panel was.
+ */
+export function ChatPopover({
+  open,
+  up,
+  tabs,
+  activeTab,
+  settingsOpen,
+  onSelectTab,
+  onCloseTab,
+  onNewTab,
+  onToggleSettings,
+  onOpenChange,
+  onSettled,
+  wizard,
+  onWizardDismiss,
+  hidden = false,
+  talkHint = "",
+  calm = false,
+  borderState = "idle",
+  glassBackground = true,
+  glassShape = "drops",
+  dropActive = false,
+  children,
+}: ChatPopoverProps) {
+  // Mounted closed first, so the popover has an orb-sized button to unfold from.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setReady(true));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, []);
+
+  // The popover takes its anchor from the press that opens it, so a controlled `open` alone
+  // has nothing to unfold from. Pressing the trigger ourselves gives it the orb.
+  const [pressed, setPressed] = useState(false);
+  const wanted = ready && open && !wizard;
+  useEffect(() => {
+    if (!wanted) {
+      setPressed(false);
+      return;
+    }
+    if (pressed) return;
+    document.querySelector<HTMLButtonElement>("[data-orb-trigger]")?.click();
+  }, [wanted, pressed]);
+  const showPopover = wanted && pressed;
+
+  // v0.8.3: panel size (logical px), remembered in settings. Default 520x680, min 420x520.
+  const [panel, setPanel] = useState({ width: 520, height: 680 });
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
+  useEffect(() => {
+    let alive = true;
+    panelSize()
+      .then((size) => {
+        if (alive && size.width > 0 && size.height > 0) setPanel(size);
+      })
+      .catch(() => undefined);
+    // v0.8.4: Rust shrinks the shown panel when the screen cannot fit it (e.g. big companion).
+    const unlisten = listen<PanelSize>("panel-size", (event) => {
+      const size = event.payload;
+      if (size.width > 0 && size.height > 0) setPanel(size);
+    });
+    return () => {
+      alive = false;
+      void unlisten.then((off) => off());
+    };
+  }, []);
+
+  const drag = useRef<{ x: number; y: number; w: number; h: number; cx: number; cy: number; sent: number } | null>(null);
+  const onResizeDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      x: event.screenX,
+      y: event.screenY,
+      w: panelRef.current.width,
+      h: panelRef.current.height,
+      cx: event.currentTarget.dataset.cx === "w" ? -1 : 1,
+      cy: event.currentTarget.dataset.cy === "n" ? -1 : 1,
+      sent: 0,
+    };
+  };
+  const onResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    // The panel is centred on the orb sideways and grows away from it vertically,
+    // so the dragged corner follows the pointer when the size changes by twice the move.
+    const width = Math.max(420, Math.round(d.w + 2 * d.cx * (event.screenX - d.x)));
+    const height = Math.max(520, Math.round(d.h + d.cy * (event.screenY - d.y)));
+    const now = performance.now();
+    if (now - d.sent < 32) return;
+    d.sent = now;
+    void panelSize(width, height, false)
+      .then((size) => setPanel(size))
+      .catch(() => undefined);
+  };
+  const onResizeUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    const width = Math.max(420, Math.round(d.w + 2 * d.cx * (event.screenX - d.x)));
+    const height = Math.max(520, Math.round(d.h + d.cy * (event.screenY - d.y)));
+    void panelSize(width, height, true)
+      .then((size) => setPanel(size))
+      .catch(() => undefined);
+  };
+  const corner = (cx: "w" | "e", cy: "n" | "s") => (
+    <div
+      key={cx + cy}
+      className={`panel-resize panel-resize-${cy}${cx}`}
+      data-cx={cx}
+      data-cy={cy}
+      title="Drag to resize"
+      aria-hidden="true"
+      onPointerDown={onResizeDown}
+      onPointerMove={onResizeMove}
+      onPointerUp={onResizeUp}
+      onPointerCancel={onResizeUp}
+    />
+  );
+
+  return (
+    <>
+      <div className="orb-anchor">
+        <GlassPopover
+          open={showPopover}
+          tempo="quick"
+          from={up ? "bottom" : "top"}
+          onOpenChange={(next, details) => {
+            if (next) setPressed(true);
+            onOpenChange(next, { reason: String(details.reason), cancel: () => details.cancel() });
+          }}
+          onOpenChangeComplete={onSettled}
+        >
+          <GlassPopoverTrigger
+            aria-label="Ask Grok"
+            data-orb-trigger=""
+            className="pointer-events-auto absolute! top-6! left-6! size-[132px]! h-[132px]! rounded-full! border-0! bg-transparent! p-0! opacity-0! shadow-none! outline-none!"
+          />
+          <GlassPopoverContent
+            side={up ? "top" : "bottom"}
+            sideOffset={4}
+            initialFocus="#composer"
+            data-laid="1"
+            className={`orb-ui orb-panel rounded-[22px] p-3 text-white!${calm ? " is-calm" : ""}`}
+            style={{ width: panel.width, height: panel.height }}
+          >
+            {glassBackground ? (
+              <AmbientBackground active={showPopover && !hidden} shape={glassShape} />
+            ) : (
+              <GrainGlow active={showPopover && !hidden} />
+            )}
+            <div className="orb-panel-content relative z-[1] flex h-full min-h-0 flex-col gap-2">
+              <div className="chat-head">
+                <div className="chat-head-text">
+                  <GlassPopoverTitle className="chat-title">Ask Grok</GlassPopoverTitle>
+                  {talkHint ? <GlassPopoverDescription className="talk-hint">{talkHint}</GlassPopoverDescription> : null}
+                </div>
+                <div className="chat-head-btns">
+                  <OrbTip text="New chat tab">
+                    <button type="button" className="chat-hdr-btn" aria-label="New chat tab" onClick={onNewTab}>
+                      <HugeiconsIcon icon={Add01Icon} size={18} />
+                    </button>
+                  </OrbTip>
+                  <OrbTip text="Settings">
+                    <button
+                      type="button"
+                      className={`chat-hdr-btn${settingsOpen ? " on" : ""}`}
+                      aria-label="Settings"
+                      aria-pressed={settingsOpen}
+                      onClick={onToggleSettings}
+                    >
+                      <HugeiconsIcon icon={Settings01Icon} size={18} />
+                    </button>
+                  </OrbTip>
+                  <OrbTip text="Shrink to the orb" align="end">
+                    <GlassPopoverClose aria-label="Shrink to the orb" className="hdr-close size-8 h-8 w-8 px-0!">
+                      <HugeiconsIcon icon={Cancel01Icon} size={18} />
+                    </GlassPopoverClose>
+                  </OrbTip>
+                </div>
+              </div>
+              <LayoutGroup id="chat-tabs">
+                <div className="chat-tabs" role="tablist" aria-label="Chats">
+                  <AnimatePresence initial={false}>
+                    {tabs.map((tab) => {
+                      const active = tab.id === activeTab && !settingsOpen;
+                      return (
+                        <motion.div
+                          key={tab.id}
+                          layout="position"
+                          className={`chat-tab${active ? " active" : ""}`}
+                          initial={{ opacity: 0, scale: 0.8 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.8 }}
+                          transition={{ type: "spring", stiffness: 520, damping: 34 }}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="chat-tab-pill"
+                              className="chat-tab-pill"
+                              transition={{ type: "spring", stiffness: 520, damping: 38 }}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            className="chat-tab-main orb-plain"
+                            title={tab.title}
+                            onClick={() => onSelectTab(tab.id)}
+                          >
+                            {tab.title}
+                          </button>
+                          <button
+                            type="button"
+                            className="chat-tab-x orb-plain"
+                            aria-label={`Close ${tab.title}`}
+                            onClick={() => onCloseTab(tab.id)}
+                          >
+                            <HugeiconsIcon icon={Cancel01Icon} size={12} />
+                          </button>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+                </div>
+              </LayoutGroup>
+              <div className="panel-body">{children}</div>
+            </div>
+            {dropActive && (
+              <div className="drop-hint" role="status" aria-live="polite">
+                <div className="drop-hint-card">
+                  <HugeiconsIcon icon={Download04Icon} size={26} />
+                  <span>Drop to add to chat</span>
+                </div>
+              </div>
+            )}
+            <SpectrumBorder active={showPopover && !hidden} state={borderState} />
+            {up ? (
+              <>
+                {corner("w", "n")}
+                {corner("e", "n")}
+              </>
+            ) : (
+              <>
+                {corner("w", "s")}
+                {corner("e", "s")}
+              </>
+            )}
+          </GlassPopoverContent>
+        </GlassPopover>
+      </div>
+      <GlassDialog
+        open={!!wizard}
+        onOpenChange={(next) => {
+          if (!next) onWizardDismiss();
+        }}
+      >
+        <GlassDialogContent className="orb-ui w-[380px] max-h-[600px] overflow-y-auto rounded-[22px] p-4 text-white!">
+          <GlassDialogTitle>Welcome to Kibo</GlassDialogTitle>
+          <GlassDialogDescription>Two quick steps and Grok is on your desktop.</GlassDialogDescription>
+          {wizard}
+        </GlassDialogContent>
+      </GlassDialog>
+      <GlassToaster gather={false} side="top" align="center" shortcut={null} />
+    </>
+  );
+}

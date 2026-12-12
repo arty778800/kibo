@@ -1,0 +1,17 @@
+{
+  "id": "kibo",
+  "name": "Kibo",
+  "type": "fluffy",
+  "description": "The flagship companion: a twilight-indigo celestial spirit with aurora-tipped wings, a glowing gold starlight core, a floating halo ring and an orbiting golden spark. Its core and wing tips glow with its moods; it curls into a celestial orb with a planetary ring while thinking.",
+  "credits": "Original art by arty778800.",
+  "fluffy": "kibo",
+  "fluffySize": 192,
+  "footY": 0.823,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {},
+    "thinking": {},
+    "talking": {}
+  }
+}

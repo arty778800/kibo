@@ -1,0 +1,4269 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Kibo is a transparent window. Only the orb and rounded glass surfaces
+   paint pixels. Animations use transform and opacity so they stay cheap
+   while a game runs. They turn off while the chat is open, and they
+   never start if the system asks for reduced motion.
+
+   Dark glass follows the Liquid Glass Card recipe in CSS only: a
+   rgba(40, 40, 40, 0.62) tint, frost, a 1px white rim stronger at the
+   top left, a faint dark edge, and a soft drop shadow. */
+
+:root {
+  --glass-tint: rgba(40, 40, 40, 0.62);
+  --glass-tint-hover: rgba(56, 56, 56, 0.72);
+  --glass-blur: 3px;
+  --glass-blur-panel: 14px;
+  --glass-saturate: 1.5;
+  --glass-rim: rgba(255, 255, 255, 0.45);
+  --glass-rim-soft: rgba(255, 255, 255, 0.08);
+  --glass-edge: rgba(0, 0, 0, 0.28);
+  --glass-highlight: linear-gradient(155deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 38%);
+  --glass-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.22),
+    0 26px 56px rgba(0, 0, 0, 0.12),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.45),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.08);
+  --glass-shadow-sm:
+    0 8px 18px rgba(0, 0, 0, 0.16),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.45),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.08);
+  --glass-radius: 22px;
+  --glass-radius-sm: 14px;
+  --glass-gap: 8px;
+}
+
+html,
+body,
+#root,
+.app,
+canvas,
+.orb-canvas,
+.orb-slot,
+.radial {
+  background: transparent;
+  background-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  color: #f4f1ea;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  overflow: hidden;
+  user-select: none;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:is(.app, .orb-ui) button:not(.orb-hit, [data-glass-host], [data-glass-pick], [role="tab"], [role="switch"], .orb-plain, .orb-plain *) {
+  color: #f4f1ea;
+  background-color: transparent;
+  background-image: var(--glass-highlight), linear-gradient(var(--glass-tint), var(--glass-tint));
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+  box-shadow: var(--glass-shadow-sm);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  transition:
+    background-image 160ms ease,
+    box-shadow 160ms ease,
+    filter 160ms ease;
+}
+
+:is(.app, .orb-ui) button:not(.orb-hit, [data-glass-host], [data-glass-pick], [role="tab"], [role="switch"], .orb-plain, .orb-plain *):hover:not(:disabled) {
+  background-image:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(var(--glass-tint-hover), var(--glass-tint-hover));
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.2),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.55),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.1);
+}
+
+:is(.app, .orb-ui) button:not(.orb-hit, [data-glass-host], [data-glass-pick], [role="tab"], [role="switch"], .orb-plain, .orb-plain *):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+:focus-visible:not([data-glass-host], [data-glass-popup], [data-glass-pick], [role="tab"]) {
+  outline: 2px solid #f0b429;
+  outline-offset: 3px;
+}
+
+.app {
+  position: relative;
+  height: 100%;
+  opacity: 1;
+  transition: opacity 320ms ease;
+}
+
+.app.is-away {
+  opacity: 0;
+}
+
+/* The slot is 180px and starts 6px from the top, so its center is 96px
+   down. layout.rs uses that same 96px when the chat opens. */
+.orb-slot {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 180px;
+  height: 180px;
+  translate: -50% 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.is-menu .orb-slot {
+  top: 50%;
+  translate: -50% -50%;
+}
+
+.is-menu .orb-tip {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.orb-visual {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.orb-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: none;
+}
+
+.orb-hit {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  width: 132px;
+  height: 132px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  cursor: grab;
+  pointer-events: auto;
+  z-index: 5;
+  transition: none;
+}
+
+.orb-hit:active {
+  cursor: grabbing;
+}
+
+.orb-tip {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 280px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--glass-radius-sm);
+  color: #f4f1ea;
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  visibility: hidden;
+  border: 1px solid var(--glass-edge);
+  background-color: transparent;
+  background-image: var(--glass-highlight), linear-gradient(var(--glass-tint), var(--glass-tint));
+  box-shadow: var(--glass-shadow-sm);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  transition: opacity 160ms ease, visibility 160ms ease;
+}
+
+.orb-slot:hover .orb-tip,
+.orb-slot:focus-within .orb-tip {
+  opacity: 1;
+  visibility: visible;
+}
+
+.orb:active {
+  cursor: grabbing;
+}
+
+.orb-glow,
+.orb-ring,
+.orb-core {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.orb-glow {
+  inset: -8px;
+  background: radial-gradient(circle, rgba(61, 222, 200, 0.55), rgba(240, 180, 41, 0) 70%);
+  opacity: 0.75;
+}
+
+.orb-ring {
+  inset: 0;
+  background: conic-gradient(
+    from 20deg,
+    rgba(61, 222, 200, 0.15),
+    #f0b429,
+    rgba(61, 222, 200, 0.15),
+    #f7f3ea,
+    rgba(61, 222, 200, 0.15)
+  );
+  mask: radial-gradient(circle, transparent 64%, #000 66%, #000 74%, transparent 76%);
+}
+
+.orb-core {
+  inset: 12px;
+  background: radial-gradient(circle at 35% 30%, #fffaf2 0%, #c8fff6 22%, #1aa893 58%, #0c3332 100%);
+  box-shadow:
+    0 0 16px rgba(61, 222, 200, 0.65),
+    0 0 32px rgba(240, 180, 41, 0.28);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app:not(.is-open) .orb-glow {
+    animation: glow 5.2s ease-in-out infinite;
+  }
+
+  .app:not(.is-open) .orb-core {
+    animation: breathe 5.2s ease-in-out infinite;
+  }
+
+  .app:not(.is-open) .orb-ring {
+    animation: spin 18s linear infinite;
+  }
+}
+
+@keyframes glow {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* The chat lives in a Liquid Glass popover (ChatPopover.tsx); this is the
+   column of chat content inside it. */
+.orb-ui {
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+  user-select: none;
+  /* The popup sits inside .orb-slot, which is click-through so only the orb
+     itself takes the mouse. Pointer-events inherit, so without this the whole
+     chat was click-through too: the wheel never reached the thread, the
+     Research or the Settings tab. */
+  pointer-events: auto;
+}
+
+.panel-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--glass-gap);
+}
+
+.panel-desc {
+  margin: -4px 2px 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #c9c2b6;
+}
+
+.quick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--glass-gap);
+  cursor: grab;
+}
+
+.panel-bar h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.thread,
+.settings,
+textarea,
+input,
+.hint,
+.bubble {
+  user-select: text;
+}
+
+.thread {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+
+.empty {
+  color: #c9c2b6;
+  padding: 8px 2px;
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.turn.user {
+  align-items: flex-end;
+}
+
+.who {
+  font-size: 12px;
+  color: #c9c2b6;
+}
+
+.bubble {
+  margin: 0;
+  max-width: 92%;
+  padding: 8px 10px;
+  border-radius: var(--glass-radius-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #f4f1ea;
+  border: 1px solid var(--glass-edge);
+  background-color: transparent;
+  background-image:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 40%),
+    linear-gradient(rgba(40, 40, 40, 0.5), rgba(40, 40, 40, 0.5));
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.12),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.35),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+.turn.user .bubble {
+  color: #e9fffb;
+  background-image:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 40%),
+    linear-gradient(rgba(26, 63, 58, 0.72), rgba(26, 63, 58, 0.72));
+}
+
+.composer {
+  display: flex;
+  gap: var(--glass-gap);
+  align-items: flex-end;
+}
+
+textarea,
+input[type="text"],
+input[type="password"] {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--glass-radius-sm);
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08);
+  padding: 8px 10px;
+  resize: none;
+}
+
+textarea {
+  flex: 1;
+  min-height: 52px;
+}
+
+.hint {
+  margin: 0;
+  color: #c9c2b6;
+  font-size: 12px;
+}
+
+/* v0.6.0: "Analyze window". The chip sits on the hint line so the panel keeps its height. */
+.hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.analyze-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f1ea;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.analyze-chip:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.analyze-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.analyze-chip:focus-visible,
+.shot:focus-visible {
+  outline: 2px solid #3ee0c8;
+  outline-offset: 2px;
+}
+
+/* Thumbnail of a captured window in the thread; click for the larger view. */
+.shot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #c9c2b6;
+  font: inherit;
+  font-size: 11px;
+  cursor: zoom-in;
+}
+
+.shot .thumb {
+  width: 160px;
+  height: 96px;
+  object-fit: cover;
+  object-position: top;
+}
+
+.shot-title {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-zoom {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 22px;
+  background: rgba(8, 8, 10, 0.92);
+  color: #c9c2b6;
+  font-size: 12px;
+}
+
+.shot-zoom button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-out;
+}
+
+.shot-zoom img {
+  display: block;
+  max-width: 100%;
+  max-height: 440px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.shot-zoom p {
+  margin: 0;
+}
+
+.error {
+  margin: 0;
+  color: #ffb4a8;
+  font-size: 13px;
+}
+
+.status {
+  margin: 0;
+  color: #9be7da;
+}
+
+.settings,
+.wizard {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--glass-gap);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.field label,
+.check label {
+  font-weight: 600;
+}
+
+.key-row {
+  display: flex;
+  gap: var(--glass-gap);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--glass-gap);
+  margin-top: 4px;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+/* v0.6.1: Squish Switch in Settings, and the Lattice Loader working row in chat. */
+.check button[role="switch"] {
+  flex-shrink: 0;
+}
+
+.check button[role="switch"]:focus-visible {
+  outline: 2px solid #3ee0c8;
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+
+.working-row {
+  display: flex;
+  align-items: center;
+  color: #c8fff6;
+  min-height: 28px;
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--glass-gap);
+  margin-top: 4px;
+}
+
+button.danger {
+  color: #ffb4a8;
+  background-image:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 40%),
+    linear-gradient(rgba(62, 28, 24, 0.62), rgba(62, 28, 24, 0.62));
+  border-color: rgba(255, 180, 168, 0.45);
+}
+
+button.danger:hover:not(:disabled) {
+  background-image:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(rgba(86, 36, 32, 0.72), rgba(86, 36, 32, 0.72));
+}
+
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown pre {
+  margin: 0 0 0.45em;
+}
+
+.markdown p:last-child,
+.markdown ul:last-child,
+.markdown ol:last-child,
+.markdown pre:last-child {
+  margin-bottom: 0;
+}
+
+.markdown code {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.markdown pre {
+  padding: 8px;
+  overflow: auto;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.markdown a,
+.sources a {
+  color: #9be7da;
+}
+
+.sources {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.wizard h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.meter {
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  background: #3ee0c8;
+}
+
+.thumb,
+.attach img {
+  width: 120px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.attach {
+  display: flex;
+  align-items: center;
+  gap: var(--glass-gap);
+}
+
+.hotkeys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 10px;
+  color: #f4f1ea;
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  background-color: transparent;
+  background-image: var(--glass-highlight), linear-gradient(var(--glass-tint), var(--glass-tint));
+  box-shadow: var(--glass-shadow-sm);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+.hotkeys legend {
+  padding: 0 4px;
+}
+
+.radial {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+
+.radial-item {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 108px;
+  margin-left: -54px;
+  margin-top: -16px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+  color: #f4f1ea;
+  background-color: transparent;
+  background-image: var(--glass-highlight), linear-gradient(var(--glass-tint), var(--glass-tint));
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow-sm);
+  backdrop-filter: blur(8px) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(8px) saturate(var(--glass-saturate));
+  transform: translate(var(--x), var(--y));
+  animation: fan 460ms cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radial-item {
+    animation: none;
+  }
+
+  .orb-tip,
+  :is(.app, .orb-ui) button:not(.orb-hit, [data-glass-host], [data-glass-pick], [role="tab"], [role="switch"], .orb-plain, .orb-plain *) {
+    transition: none;
+  }
+}
+
+@keyframes fan {
+  from {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.45);
+  }
+  to {
+    opacity: 1;
+    transform: translate(var(--x), var(--y)) scale(1);
+  }
+}
+
+.snip {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  background: #000;
+  overflow: hidden;
+}
+
+.snip img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  cursor: crosshair;
+}
+
+.snip-box {
+  position: absolute;
+  border: 2px solid #3ee0c8;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.snip-bar {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: var(--glass-gap);
+  align-items: center;
+  padding: 10px 12px;
+  color: #f4f1ea;
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  background-color: transparent;
+  background-image: var(--glass-highlight), linear-gradient(var(--glass-tint), var(--glass-tint));
+  box-shadow: var(--glass-shadow-sm);
+  backdrop-filter: blur(var(--glass-blur-panel)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur-panel)) saturate(var(--glass-saturate));
+}
+
+.snip-bar p {
+  flex: 1;
+  margin: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Chat opened from the taskbar: the orb stays at the bottom and the panel
+   grows upward above it. layout.rs uses CHAT_H - 64 for the orb center. */
+.is-up .orb-slot {
+  top: auto;
+  bottom: 6px;
+}
+
+.is-up .orb-tip {
+  bottom: auto;
+  top: 2px;
+}
+
+/* Colours the copied UI components ask for by name. `static` writes them all out,
+   because the components also read them as plain CSS variables. */
+@theme static {
+  --color-foreground: #f4f1ea;
+  --color-background: #1a1a1a;
+  --color-muted-foreground: rgba(255, 255, 255, 0.62);
+  --color-destructive: #ff8f80;
+  --color-green: #6ee7a8;
+  --color-brand: #f0b429;
+  --color-ring: #f0b429;
+}
+
+/* Key check in the setup dialog. The face is SmoothUI's; its own status line is replaced
+   by .wizard-face-line, which says what Kibo is actually doing. */
+.wizard-face [role="status"],
+.launch-face [role="status"] {
+  display: none;
+}
+
+.wizard-face {
+  margin: 2px 0 0;
+}
+
+.wizard-face-line {
+  margin: 0;
+  min-height: 18px;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.wizard-face-line.is-error {
+  color: #ffb4a8;
+}
+
+/* First launch of the day: a scan and a check over the orb. Never takes a click. */
+.launch-face {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 180px;
+  height: 180px;
+  translate: -50% 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: #fff;
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.55));
+  transition: opacity 250ms ease-out;
+}
+
+.launch-face.is-leaving {
+  opacity: 0;
+}
+
+.launch-face button {
+  pointer-events: none;
+}
+
+/* The copied components bring their own button looks, so Kibo's glass-pill buttons skip
+   anything inside .orb-plain. */
+.wizard-face {
+  align-items: center;
+}
+
+/* The now-playing card sits above the thread and keeps its own height. */
+.orb-media-card {
+  flex-shrink: 0;
+  max-width: none;
+}
+
+/* Kibo's base rule makes every button inherit the page's light text. The dark play button
+   in the now-playing card needs its own dark icon. */
+.orb-media-card [aria-label="Play"],
+.orb-media-card [aria-label="Pause"] {
+  color: #18181b;
+}
+
+/* ---- the built-in orb (OrbSphere since v0.8.34) ---- */
+
+.orb-sphere {
+  position: absolute;
+  inset: 0;
+}
+
+.orb-eyes[hidden] {
+  display: none;
+}
+
+/* Only when WebGL2 is missing. */
+.orb-ball-fallback {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 82px;
+  height: 82px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #d6e6ff, #3f7bff 45%, rgba(20, 40, 120, 0) 72%);
+}
+
+.orb-ball-fallback[data-mood="thinking"] {
+  background: radial-gradient(circle at 40% 35%, #eadfff, #9478ff 45%, rgba(60, 30, 120, 0) 72%);
+}
+
+.orb-ball-fallback[data-mood="error"] {
+  background: radial-gradient(circle at 40% 35%, #ffd9d2, #ff4a3a 45%, rgba(120, 30, 20, 0) 72%);
+}
+
+/* Two small lit eyes over the ball. They follow the cursor and blink. */
+.orb-eyes {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  gap: 12px;
+  translate: calc(-50% + var(--look-x)) calc(-50% + var(--look-y) - 2px);
+  transition: translate 160ms ease-out;
+  pointer-events: none;
+}
+
+.orb-eyes i {
+  display: block;
+  width: 7px;
+  height: 11px;
+  border-radius: 4px;
+  background: #f4fbff;
+  box-shadow:
+    0 0 6px rgba(150, 205, 255, 0.95),
+    0 0 1px rgba(255, 255, 255, 1);
+  transition: transform 70ms ease-out;
+}
+
+.orb-eyes.is-listening i {
+  transform: scale(1.15);
+}
+
+.orb-eyes.is-error i {
+  transform: scaleY(0.5);
+}
+
+.orb-eyes.is-blink i {
+  transform: scaleY(0.12);
+}
+
+.orb-eyes.is-thinking {
+  animation: orb-glance 1.6s ease-in-out infinite;
+}
+
+@keyframes orb-glance {
+  0%,
+  100% {
+    transform: translateX(-4px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-eyes,
+  .orb-eyes i {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* The status tip window: one bubble, wrapped, at most 320 px wide. */
+html.tip-window,
+html.tip-window body,
+html.tip-window #root,
+html.pick-window,
+html.pick-window body,
+html.pick-window #root {
+  background: transparent;
+  overflow: hidden;
+}
+
+.tip-root {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 8px;
+}
+
+.tip-bubble {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 320px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  color: #f4f1ea;
+  font-size: 12px;
+  line-height: 1.4;
+  background: rgba(30, 30, 32, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.tip-head {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tip-note {
+  margin: 2px 0 0;
+  color: rgba(255, 255, 255, 0.72);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tip-more {
+  margin: 4px 0 0;
+  color: #f0b429;
+  font-size: 11px;
+}
+
+/* v0.7 task checklist, at the top of the chat. */
+.tasklist {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(20, 40, 38, 0.55);
+  border: 1px solid rgba(62, 224, 200, 0.22);
+  color: #e8fffb;
+  font-size: 12.5px;
+}
+
+.tasklist ol {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.task {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.task-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+.task-done .task-icon {
+  color: #3ee0c8;
+}
+
+.task-error .task-icon {
+  color: #ffb4a8;
+}
+
+.task-done .task-label {
+  color: rgba(232, 255, 251, 0.72);
+}
+
+.task-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: rgba(232, 255, 251, 0.6);
+}
+
+.tasklist .task-stop {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #ffd8d0;
+  background: rgba(255, 180, 168, 0.12);
+  border: 1px solid rgba(255, 180, 168, 0.35);
+  cursor: pointer;
+}
+
+.tasklist .task-stop:hover {
+  background: rgba(255, 180, 168, 0.22);
+}
+
+.tasklist .task-stop:focus-visible {
+  outline: 2px solid #3ee0c8;
+  outline-offset: 2px;
+}
+
+.task-note {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(232, 255, 251, 0.6);
+}
+
+/* "Want help with this?" bubble beside the orb. */
+.offer-bubble {
+  max-width: 280px;
+  border-color: rgba(62, 224, 200, 0.4);
+}
+
+.offer-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.offer-actions button {
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #06201c;
+  background: #3ee0c8;
+  border: 1px solid #3ee0c8;
+  cursor: pointer;
+}
+
+.offer-actions button.offer-quiet {
+  color: #f4f1ea;
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.offer-actions button:focus-visible {
+  outline: 2px solid #c8fff6;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .task {
+    animation: task-in 180ms ease-out both;
+  }
+}
+
+@keyframes task-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+/* v0.7.1 local brain API row in Settings. */
+.brain-row {
+  display: grid;
+  grid-template-columns: auto 84px auto;
+  align-items: center;
+  gap: 8px;
+  margin: -2px 0 6px 52px;
+}
+
+.brain-row input {
+  width: 84px;
+}
+
+.brain-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  color: rgba(244, 241, 234, 0.7);
+}
+
+/* v0.8 companions from the built-in bank (src/assets/characters). */
+.char-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.char-sprite {
+  position: absolute;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.char-lottie {
+  position: absolute;
+}
+
+.char-aura {
+  position: absolute;
+  left: 46px;
+  top: 40px;
+  width: 100px;
+  height: 120px;
+  border-radius: 50%;
+  filter: blur(14px);
+  opacity: 0.7;
+}
+
+.char-aura.is-listening {
+  background: radial-gradient(closest-side, rgba(62, 224, 200, 0.75), rgba(62, 224, 200, 0));
+}
+
+.char-aura.is-thinking {
+  background: radial-gradient(closest-side, rgba(168, 132, 255, 0.75), rgba(168, 132, 255, 0));
+}
+
+.char-aura.is-talking {
+  background: radial-gradient(closest-side, rgba(255, 196, 110, 0.7), rgba(255, 196, 110, 0));
+}
+
+.char-aura.is-error {
+  background: radial-gradient(closest-side, rgba(255, 90, 70, 0.75), rgba(255, 90, 70, 0));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .char-aura {
+    animation: char-aura-pulse 1.8s ease-in-out infinite;
+  }
+
+  .orb-visual.is-bounce {
+    animation: orb-launch-bounce 700ms cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+  }
+}
+
+.char-aura.is-gold {
+  background: radial-gradient(closest-side, rgba(255, 200, 80, 0.8), rgba(255, 200, 80, 0));
+}
+
+.char-still-wrap {
+  position: absolute;
+}
+
+.char-still {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 100%;
+  transform-origin: 50% 100%;
+  will-change: transform;
+  user-select: none;
+}
+
+.char-still.is-pixel {
+  image-rendering: pixelated;
+}
+
+.char-still.is-bright {
+  filter: brightness(1.18) drop-shadow(0 0 8px rgba(255, 214, 90, 0.85));
+}
+
+.char-coin {
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  width: 18px;
+  height: 22px;
+  margin-left: -9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff6b0, #ffd23c 45%, #d9900b 100%);
+  box-shadow: 0 0 8px rgba(255, 220, 90, 0.9);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .char-aura.is-breathing {
+    animation: none;
+  }
+
+  .char-still-wrap.is-bump {
+    animation: char-bump 320ms cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+  }
+
+  .char-coin {
+    animation: char-coin-pop 700ms ease-out 1 forwards;
+  }
+}
+
+@keyframes char-bump {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  40% {
+    translate: 0 -14px;
+  }
+}
+
+@keyframes char-coin-pop {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-34px) scaleX(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-44px) scaleX(1);
+  }
+}
+
+@keyframes char-aura-pulse {
+  50% {
+    opacity: 0.4;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes orb-launch-bounce {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  35% {
+    translate: 0 -22px;
+  }
+  65% {
+    translate: 0 0;
+  }
+  80% {
+    translate: 0 -6px;
+  }
+}
+
+.character-picker {
+  border: 0;
+  margin: 4px 0 8px;
+  padding: 0;
+}
+
+.character-picker legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.character-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.character-option {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px 8px 34px;
+  position: relative;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+}
+
+.character-option:has(input:checked) {
+  border-color: #3ee0c8;
+  background: rgba(62, 224, 200, 0.12);
+}
+
+.character-option input {
+  position: absolute;
+  left: 12px;
+  top: 11px;
+  accent-color: #3ee0c8;
+}
+
+.character-option:has(input:focus-visible) {
+  outline: 2px solid #3ee0c8;
+  outline-offset: 2px;
+}
+
+.character-name {
+  font-weight: 600;
+}
+
+.character-note {
+  font-size: 12px;
+  color: rgba(244, 241, 234, 0.7);
+}
+
+/* v0.8.1 Jetpack Guy: native-rate Lottie, container scaled and offset (the data is untouched). */
+.char-native-hover {
+  position: absolute;
+  pointer-events: none;
+}
+
+.char-native-lottie {
+  position: absolute;
+  inset: 0;
+}
+
+.char-native-lottie svg {
+  display: block;
+}
+
+/* v0.8.1: companions other than the built-in orb. The round keyboard-focus ring of the orb's
+   click target is dropped; instead a state outline hugs the character's own silhouette. */
+.app.is-companion .orb-hit:focus,
+.app.is-companion .orb-hit:focus-visible {
+  outline: none;
+}
+
+.app.is-companion .char-stage .char-sprite,
+.app.is-companion .char-stage .char-lottie svg,
+.app.is-companion .char-stage .char-still,
+.app.is-companion .char-stage .char-native-lottie svg {
+  filter: drop-shadow(1.5px 0 0 var(--char-outline, transparent)) drop-shadow(-1.5px 0 0 var(--char-outline, transparent))
+    drop-shadow(0 1.5px 0 var(--char-outline, transparent)) drop-shadow(0 -1.5px 0 var(--char-outline, transparent))
+    drop-shadow(0 0 5px var(--char-outline, transparent));
+}
+
+.app.is-companion .char-stage[data-state="listening"] {
+  --char-outline: rgba(62, 224, 200, 0.95);
+}
+.app.is-companion .char-stage[data-state="thinking"] {
+  --char-outline: rgba(168, 132, 255, 0.95);
+}
+.app.is-companion .char-stage[data-state="talking"] {
+  --char-outline: rgba(255, 196, 110, 0.95);
+}
+.app.is-companion:has(.orb-hit:focus-visible) .char-stage {
+  --char-outline: rgba(240, 180, 41, 0.95);
+}
+
+.char-native-lottie svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* v0.8.2: Jetpack Guy is sized by his drawn bounds; the clip hides the empty part of the frame. */
+.char-native-clip {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.char-native-hover {
+  position: absolute;
+}
+
+/* Companion size (Settings slider): scales the orb slot around the companion's foot point.
+   The collapsed window is resized by the same factor in Rust. */
+.orb-slot {
+  scale: var(--companion-scale, 1);
+  transform-origin: 50% 152px;
+}
+
+.companion-size label {
+  display: flex;
+  justify-content: space-between;
+}
+.companion-size input[type="range"] {
+  width: 100%;
+}
+
+/* ---- v0.8.3: bigger chat + settings panel (default 520x680, drag a corner to resize) ---- */
+.orb-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 16px) !important;
+  max-height: calc(100vh - 8px);
+  overflow: hidden;
+  font-size: 14px;
+}
+.orb-panel > [data-glass-list] {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Kibo's ambient dark-glass background (v0.8.33): blurred light orbs drifting under dark glass.
+   Only transform/opacity animate (compositor-only); paused while the panel is closed. */
+.orb-ambient {
+  position: absolute;
+  inset: -12px;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: 22px;
+  background: radial-gradient(120% 90% at 30% 10%, #0b1426 0%, #060912 55%, #03050a 100%);
+  pointer-events: none;
+  isolation: isolate;
+}
+.orb-ambient .oa-orb {
+  position: absolute;
+  width: 78%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  filter: blur(26px);
+  mix-blend-mode: screen;
+  will-change: transform;
+  animation: oa-drift-a 34s ease-in-out infinite alternate;
+}
+.orb-ambient .oa-a {
+  left: -18%;
+  top: -14%;
+  background: radial-gradient(circle, rgba(64, 122, 255, 0.55), rgba(64, 122, 255, 0) 66%);
+}
+.orb-ambient .oa-b {
+  right: -24%;
+  top: 30%;
+  background: radial-gradient(circle, rgba(46, 210, 200, 0.36), rgba(46, 210, 200, 0) 66%);
+  animation-name: oa-drift-b;
+  animation-duration: 41s;
+}
+.orb-ambient .oa-c {
+  left: 8%;
+  bottom: -34%;
+  background: radial-gradient(circle, rgba(138, 92, 255, 0.4), rgba(138, 92, 255, 0) 66%);
+  animation-name: oa-drift-c;
+  animation-duration: 47s;
+}
+/* A faint diagonal refraction band that glides across the glass. */
+.orb-ambient .oa-sheen {
+  position: absolute;
+  inset: -40% -60%;
+  background: linear-gradient(112deg, transparent 42%, rgba(190, 215, 255, 0.07) 49%, rgba(255, 255, 255, 0.11) 50%, rgba(190, 215, 255, 0.07) 51%, transparent 58%);
+  will-change: transform;
+  animation: oa-sheen 22s ease-in-out infinite alternate;
+}
+/* Dim layer so the white chat text stays readable, plus a thin inner glass edge. */
+.orb-ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(3, 5, 10, 0.18), rgba(3, 5, 10, 0.4));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 40px rgba(120, 160, 255, 0.05);
+  pointer-events: none;
+}
+.orb-ambient[data-shape="egg"] {
+  background: radial-gradient(90% 80% at 50% 45%, #18223a 0%, #0a0f1c 60%, #05070d 100%);
+}
+.orb-ambient[data-shape="egg"] .oa-a {
+  left: 11%;
+  top: 4%;
+  background: radial-gradient(circle, rgba(150, 190, 255, 0.6), rgba(150, 190, 255, 0) 66%);
+}
+.orb-ambient[data-shape="egg"]::after {
+  background: rgba(6, 7, 12, 0.5);
+}
+.orb-ambient[data-running="0"] .oa-orb,
+.orb-ambient[data-running="0"] .oa-sheen {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .orb-ambient .oa-orb,
+  .orb-ambient .oa-sheen {
+    animation: none;
+  }
+}
+@keyframes oa-drift-a {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(22%, 18%, 0) scale(1.12); }
+}
+@keyframes oa-drift-b {
+  from { transform: translate3d(0, 0, 0) scale(1.05); }
+  to { transform: translate3d(-26%, -20%, 0) scale(0.92); }
+}
+@keyframes oa-drift-c {
+  from { transform: translate3d(0, 0, 0) scale(0.95); }
+  to { transform: translate3d(18%, -24%, 0) scale(1.1); }
+}
+@keyframes oa-sheen {
+  from { transform: translate3d(-18%, 0, 0); opacity: 0.6; }
+  to { transform: translate3d(18%, 0, 0); opacity: 1; }
+}
+
+/* designs.here "Grain glow" background, behind both tabs. */
+.dh-glow {
+  position: absolute;
+  /* Out over the panel's 12px padding (p-3), so the background fills the whole panel. */
+  inset: -12px;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: 22px;
+  background: #0d0c16;
+  pointer-events: none;
+}
+.dh-glow-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* The drawing takes this colour. */
+  color: var(--dh-accent, #5b54f5);
+  pointer-events: none;
+}
+
+.panel-resize {
+  position: absolute;
+  z-index: 5;
+  width: 22px;
+  height: 22px;
+  pointer-events: auto;
+  touch-action: none;
+}
+.panel-resize::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-color: rgba(244, 241, 234, 0.45);
+  border-style: solid;
+  border-width: 0;
+}
+.panel-resize:hover::after {
+  border-color: #f0b429;
+}
+.panel-resize-sw { left: 2px; bottom: 2px; cursor: nesw-resize; }
+.panel-resize-se { right: 2px; bottom: 2px; cursor: nwse-resize; }
+.panel-resize-nw { left: 2px; top: 2px; cursor: nwse-resize; }
+.panel-resize-ne { right: 2px; top: 2px; cursor: nesw-resize; }
+.panel-resize-sw::after { left: 5px; bottom: 5px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: 4px; }
+.panel-resize-se::after { right: 5px; bottom: 5px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: 4px; }
+.panel-resize-nw::after,
+.panel-resize-ne::after {
+  /* v0.8.16: the top corner marks sat on the title ("Ask Grok") and the header buttons. They show only while the pointer is on the corner. */
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.panel-resize-nw:hover::after,
+.panel-resize-ne:hover::after {
+  opacity: 1;
+}
+.panel-resize-nw::after { left: 5px; top: 5px; border-left-width: 2px; border-top-width: 2px; border-top-left-radius: 4px; }
+.panel-resize-ne::after { right: 5px; top: 5px; border-right-width: 2px; border-top-width: 2px; border-top-right-radius: 4px; }
+
+/* ---- v0.8.3: Settings in sections (left nav + cards) ---- */
+.settings.settings-shell {
+  flex-direction: row;
+  gap: 16px;
+  overflow: hidden;
+  font-size: 14px;
+}
+.settings-nav {
+  flex: 0 0 128px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(13, 12, 22, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.settings-nav-item {
+  appearance: none;
+  text-align: left;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(244, 241, 234, 0.78);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.settings-nav-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f1ea;
+}
+.settings-nav-item.is-active {
+  background: rgba(240, 180, 41, 0.16);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 #f0b429;
+}
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+.settings-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.settings-head .set-hint {
+  margin-top: 2px;
+}
+.set-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(13, 12, 22, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.set-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.set-toggle {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.set-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.set-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f4f1ea;
+}
+.set-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: rgba(244, 241, 234, 0.66);
+}
+.set-control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings .key-row {
+  align-items: center;
+}
+.settings input[type="text"],
+.settings input[type="password"],
+.settings textarea,
+.settings .shortcut-list input,
+.set-select {
+  background: rgba(8, 7, 14, 0.62);
+  border-color: rgba(255, 255, 255, 0.16);
+  font-size: 14px;
+}
+.set-select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 32px 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--glass-radius-sm, 10px);
+  color: #f4f1ea;
+  font: inherit;
+  font-size: 14px;
+  appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23f4f1ea' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  cursor: pointer;
+}
+.set-select option {
+  background: #14131f;
+  color: #f4f1ea;
+}
+.settings .companion-size-value,
+.companion-size-value {
+  margin-left: 6px;
+  color: #f0b429;
+  font-weight: 600;
+}
+.settings #companion-scale {
+  width: 100%;
+  accent-color: #f0b429;
+}
+.set-card .character-picker {
+  margin: 0;
+}
+.set-card .character-picker legend {
+  padding: 0;
+  margin-bottom: 2px;
+}
+.set-card .character-options {
+  margin-top: 8px;
+}
+.shortcut-list {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) 1fr;
+  align-items: center;
+  gap: 10px 16px;
+}
+.set-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-footer {
+  flex: 0 0 auto;
+  align-items: center;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(13, 12, 22, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.settings-footer .status,
+.settings-footer .error {
+  margin: 0;
+  font-size: 13px;
+}
+.set-card .brain-row {
+  margin: 0;
+}
+
+/* Chat: messages fill the bigger space, composer docked at the bottom. */
+.orb-panel .thread {
+  padding: 4px 2px;
+}
+.orb-panel .composer textarea {
+  background: rgba(8, 7, 14, 0.62);
+}
+.orb-panel .empty .quick {
+  max-width: 420px;
+}
+
+/* v0.8.5: keep the scaled companion (plus idle bob and outline) inside the window.
+   Top-anchored slot (collapsed, panel below): push it down by what its scaled top would lose.
+   Bottom-anchored slot (panel above): lift the bottom gap by what its scaled bottom would lose.
+   layout.rs uses the same numbers: above-origin 152, below-origin 28, motion pad 6. */
+.orb-slot {
+  --slot-drop: max(0px, calc((152px + 6px) * var(--companion-scale, 1) - 158px));
+  --slot-bottom-extra: max(0px, calc((28px + 6px) * var(--companion-scale, 1) - 34px));
+  top: calc(6px + var(--slot-drop));
+}
+.is-up .orb-slot {
+  top: auto;
+  bottom: calc(6px + var(--slot-bottom-extra));
+}
+.is-menu .orb-slot {
+  top: calc(50% + var(--slot-drop));
+}
+
+/* ---------- v0.8.6: command palette, shortcuts editor, chat polish ---------- */
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 7, 14, 0.55);
+  color: #d9d3c7;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.cmdk-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 56px 18px 18px;
+  border-radius: 14px;
+  background: rgba(6, 5, 12, 0.45);
+}
+.cmdk {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 520px;
+  max-height: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 40%),
+    rgba(14, 13, 24, 0.94);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.18);
+  color: #f4f1ea;
+  animation: cmdk-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes cmdk-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.cmdk-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: #c9c2b6;
+}
+.cmdk-input {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #f4f1ea;
+  font-size: 15px;
+  outline: none;
+}
+.cmdk-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.cmdk-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.cmdk-item.is-active {
+  background: rgba(91, 84, 245, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(140, 132, 255, 0.35);
+}
+.cmdk-icon {
+  display: inline-flex;
+  color: #cfc9ff;
+}
+.cmdk-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmdk-group {
+  font-size: 11px;
+  color: #9a93a8;
+}
+.cmdk-empty {
+  padding: 16px 10px;
+  color: #9a93a8;
+  text-align: center;
+}
+.cmdk-foot {
+  display: flex;
+  gap: 14px;
+  padding: 6px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: #9a93a8;
+}
+
+/* Shortcuts editor */
+.shortcut-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shortcut-row {
+  display: grid;
+  grid-template-columns: 20px 1fr auto 28px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.shortcut-row:hover,
+.shortcut-row.is-recording {
+  background: rgba(255, 255, 255, 0.05);
+}
+.shortcut-icon {
+  display: inline-flex;
+  color: #cfc9ff;
+}
+.shortcut-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.shortcut-conflict {
+  font-size: 12px;
+  color: #ffb86b;
+}
+button.shortcut-key {
+  min-width: 120px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+button.shortcut-key.is-recording {
+  border-color: rgba(140, 132, 255, 0.8);
+  box-shadow: 0 0 0 2px rgba(91, 84, 245, 0.35);
+  color: #cfc9ff;
+}
+button.shortcut-key.has-conflict {
+  border-color: rgba(255, 184, 107, 0.8);
+}
+.shortcut-none {
+  font-size: 12px;
+  color: #9a93a8;
+}
+button.shortcut-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #c9c2b6;
+  cursor: pointer;
+}
+button.shortcut-reset:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* Chat polish: code blocks and copy buttons */
+.code-block {
+  margin: 6px 0;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.38);
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 6px 3px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+}
+.code-lang {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: #9a93a8;
+  text-transform: lowercase;
+}
+.markdown .code-block pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 0;
+  background: transparent;
+}
+.tok-comment {
+  color: #7f8a99;
+  font-style: italic;
+}
+.tok-string {
+  color: #b8e6a8;
+}
+.tok-number {
+  color: #f5c27a;
+}
+.tok-keyword {
+  color: #c3a6ff;
+}
+.tok-fn {
+  color: #8fd3ff;
+}
+button.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #b9b2c4;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+button.copy-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f1ea;
+}
+button.copy-btn.is-done {
+  color: #9be7da;
+}
+.reply-actions {
+  display: flex;
+  margin-top: -2px;
+}
+button.stop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---- v0.8.8: chat tabs, header buttons, and the Explain / Summarize / Translate menu ---- */
+.chat-hdr-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0 !important;
+  border-radius: 999px;
+}
+.chat-hdr-btn.on {
+  background: rgba(255, 255, 255, 0.2) !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+}
+
+.chat-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chat-tabs::-webkit-scrollbar {
+  display: none;
+}
+.chat-tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  max-width: 168px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(244, 241, 234, 0.7);
+  transition:
+    background 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.chat-tab:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.chat-tab.active {
+  border-color: rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+.chat-tab-main,
+.chat-tab-x {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.chat-tab-main {
+  min-width: 0;
+  max-width: 130px;
+  padding: 5px 4px 5px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tab-x {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 3px;
+  border-radius: 999px;
+  opacity: 0.65;
+}
+.chat-tab-x:hover {
+  background: rgba(255, 255, 255, 0.18);
+  opacity: 1;
+}
+
+.pick-root {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.orb-pick-chip {
+  background: rgba(13, 12, 22, 0.78);
+  color: #fff;
+}
+.orb-pick-menu {
+  background: rgba(13, 12, 22, 0.86);
+  color: #fff;
+}
+
+/* ---- v0.8.9: one layout (arrange.rs) positions the slot and the panel ----
+   --lay-slot-top: top of the 180 px slot. --lay-panel-*: the panel rect inside the window.
+   The slot that holds the companion is scaled around the foot (152 px into the slot). The
+   anchor that holds the chat popover is NOT scaled, so the panel is never scaled or shifted
+   by the companion size; the invisible trigger inside it is placed on the scaled orb. */
+.orb-anchor {
+  position: absolute;
+  left: calc(50% - 90px);
+  width: 180px;
+  height: 180px;
+  top: var(--lay-slot-top, 6px);
+  z-index: 3;
+  pointer-events: none;
+}
+.orb-slot {
+  top: var(--lay-slot-top, 6px);
+}
+.is-up .orb-slot,
+.is-menu .orb-slot {
+  top: var(--lay-slot-top, 6px);
+  bottom: auto;
+  translate: -50% 0;
+}
+.orb-anchor [data-orb-trigger] {
+  top: calc(152px - 128px * var(--companion-scale, 1)) !important;
+  left: calc(90px - 66px * var(--companion-scale, 1)) !important;
+  width: calc(132px * var(--companion-scale, 1)) !important;
+  height: calc(132px * var(--companion-scale, 1)) !important;
+}
+/* The panel is placed by the layout, not by the popover positioner. */
+.orb-panel[data-laid="1"] {
+  position: fixed !important;
+  left: var(--lay-panel-x, 8px) !important;
+  top: var(--lay-panel-y, 0px) !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: var(--lay-panel-w, 520px) !important;
+  height: var(--lay-panel-h, 680px) !important;
+  margin: 0 !important;
+  translate: none !important;
+  transform: none !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+.orb-panel[data-laid="1"],
+.orb-panel[data-laid="1"] > [data-glass-list],
+.orb-panel[data-laid="1"] .orb-panel-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.orb-panel[data-laid="1"] > [data-glass-list],
+.orb-panel[data-laid="1"] .orb-panel-content {
+  flex: 1;
+}
+.orb-panel[data-laid="1"] .panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---- v0.8.10: Avatar Lab companions (AvatarFigure) ----
+   The avatar's inline SVG is drawn in a square placed so the body's bottom edge rests on the
+   foot line. It follows the same state outline as the other companions. */
+.char-avatar {
+  position: absolute;
+  pointer-events: none;
+}
+/* ---- v0.8.14: Fluffy Friends (FluffyFigure): a WebGL canvas, bottom of the body on the foot line ---- */
+.char-fluffy {
+  position: absolute;
+  pointer-events: none;
+}
+.fluffy-play {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.fluffy-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.fluffy-preview-now {
+  font-size: 12px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.app.is-companion .char-stage .char-avatar svg {
+  filter: drop-shadow(1.5px 0 0 var(--char-outline, transparent)) drop-shadow(-1.5px 0 0 var(--char-outline, transparent))
+    drop-shadow(0 1.5px 0 var(--char-outline, transparent)) drop-shadow(0 -1.5px 0 var(--char-outline, transparent))
+    drop-shadow(0 0 5px var(--char-outline, transparent));
+}
+
+/* ---- v0.8.16: message bar (Kibo's own VoiceSurface since v0.8.34), matching quick actions, tidy header ---- */
+@theme static {
+  /* Surface tokens. Solid secondary: the gooey filter needs it. */
+  --color-card: rgba(10, 9, 18, 0.58);
+  --color-card-foreground: #f4f1ea;
+  --color-secondary: #2c2b34;
+  --color-secondary-foreground: #f4f1ea;
+  --color-border: rgba(255, 255, 255, 0.12);
+}
+:root {
+  --foreground: #f4f1ea;
+}
+/* The now-playing card was written before these tokens existed: keep it as it was. */
+.orb-media-card {
+  --color-card: transparent;
+  --color-card-foreground: initial;
+  --color-secondary: transparent;
+  --color-secondary-foreground: initial;
+}
+
+.talk-hint {
+  margin: -6px 2px 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: rgba(244, 241, 234, 0.55);
+}
+
+.quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: 48px;
+  padding: 0 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f1ea;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.quick-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+.quick-btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.quick-btn:focus-visible {
+  outline: 2px solid rgba(125, 211, 252, 0.7);
+  outline-offset: 2px;
+}
+
+.composer-bar {
+  flex: 0 0 auto;
+}
+.composer-surface {
+  width: 100%;
+  border-color: rgba(255, 255, 255, 0.12);
+  transition: box-shadow 200ms ease, border-color 200ms ease;
+}
+/* Focus: a soft cool glow in the glass theme, not the yellow outline. */
+.composer-surface:focus-within {
+  border-color: rgba(125, 211, 252, 0.4);
+  box-shadow:
+    0 0 0 1px rgba(125, 211, 252, 0.14),
+    0 0 26px -6px rgba(94, 200, 255, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.composer-surface textarea {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  padding: 4px 4px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+  user-select: text;
+}
+.composer-surface textarea:focus-visible {
+  outline: none;
+}
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+}
+.composer-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: rgba(255, 255, 255, 0.62);
+}
+.composer-cluster {
+  display: inline-flex;
+  flex: none;
+}
+.cmp-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(244, 241, 234, 0.78);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+.cmp-icon:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.cmp-icon:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.cmp-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cmp-icon:focus-visible {
+  outline: 2px solid rgba(125, 211, 252, 0.7);
+  outline-offset: 1px;
+}
+.cmp-send {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+/* ---- v0.8.18: richer motion. Sources: Magic UI (blur-fade, animated-shiny-text, shine-border and
+   border-beam masking), designs.here (tooltip), motion (springs, layout). ---- */
+@theme static {
+  --animate-shiny-text: shiny-text 8s infinite;
+  @keyframes shiny-text {
+    0%,
+    90%,
+    100% {
+      background-position: calc(-100% - var(--shiny-width)) 0;
+    }
+    30%,
+    60% {
+      background-position: calc(100% + var(--shiny-width)) 0;
+    }
+  }
+}
+
+/* The big panel's border: a spectrum ring with two comets (SpectrumBorder.tsx). */
+.spectrum-border {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: 22px;
+  pointer-events: none;
+}
+.sb-ring {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 2px;
+  border-radius: inherit;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+.sb-ring.sb-glow {
+  padding: 9px;
+  filter: blur(9px);
+}
+.sb-spin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--sb-side, 1200px);
+  height: var(--sb-side, 1200px);
+  margin: calc(var(--sb-side, 1200px) / -2) 0 0 calc(var(--sb-side, 1200px) / -2);
+  will-change: transform;
+}
+.sb-base {
+  background: conic-gradient(from 0deg, #28f0a5, #2de4ff, #4884ff, #a858ff, #ff3ebc, #ff4a48, #ffa82e, #28f0a5);
+}
+.sb-head {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 30deg,
+    #4884ff 105deg,
+    #2de4ff 168deg,
+    #ffffff 180deg,
+    transparent 180deg 210deg,
+    #ff3ebc 285deg,
+    #ffa82e 348deg,
+    #ffffff 360deg
+  );
+}
+
+/* Header buttons: glow on hover (the spring and press come from OrbTip). */
+.chat-hdr-btn,
+.hdr-close {
+  transition: box-shadow 160ms ease, background-color 160ms ease !important;
+}
+.chat-hdr-btn:hover:not(:disabled),
+.hdr-close:hover {
+  box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.45), 0 0 18px -2px rgba(94, 200, 255, 0.55) !important;
+}
+
+/* designs.here tooltip (adapted: below the control, dark glass). */
+.dh-tip {
+  position: relative;
+  display: inline-flex;
+}
+.dh-tip-bubble {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: rgba(8, 10, 20, 0.94);
+  border: 1px solid rgba(147, 197, 253, 0.25);
+  color: #f4f1ea;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%) translateY(-3px) scale(0.97);
+  transform-origin: 50% 0;
+  box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.6);
+  transition: opacity 120ms cubic-bezier(0.23, 1, 0.32, 1), transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.dh-tip[data-align="end"] .dh-tip-bubble {
+  left: auto;
+  right: 0;
+  transform: translateY(-3px) scale(0.97);
+  transform-origin: 100% 0;
+}
+.dh-tip:focus-within .dh-tip-bubble {
+  opacity: 1;
+  transform: translateX(-50%);
+  transition-duration: 150ms;
+}
+.dh-tip[data-align="end"]:focus-within .dh-tip-bubble {
+  transform: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dh-tip:hover .dh-tip-bubble {
+    opacity: 1;
+    transform: translateX(-50%);
+    transition-duration: 150ms;
+    transition-delay: 300ms;
+  }
+  .dh-tip[data-align="end"]:hover .dh-tip-bubble {
+    transform: none;
+  }
+}
+
+/* Chat tabs: one pill slides between them (motion layoutId). */
+.chat-tab {
+  position: relative;
+}
+.chat-tab.active {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+}
+.chat-tab-pill {
+  position: absolute;
+  inset: -1px;
+  border-radius: 999px;
+  border: 1px solid rgba(147, 220, 255, 0.55);
+  background: linear-gradient(135deg, rgba(45, 228, 255, 0.3), rgba(72, 132, 255, 0.3) 55%, rgba(168, 88, 255, 0.3));
+  box-shadow: 0 0 16px -2px rgba(94, 200, 255, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.chat-tab-main,
+.chat-tab-x {
+  position: relative;
+  z-index: 1;
+}
+
+/* Messages: readable over the glass blob, fit to their content, and they blur in. */
+@keyframes orb-bubble-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+.turn .bubble {
+  width: fit-content;
+  max-width: 92%;
+  padding: 9px 13px;
+  border-radius: 16px;
+  border: 1px solid rgba(147, 197, 253, 0.18);
+  background-color: rgba(9, 11, 22, 0.72);
+  background-image:
+    linear-gradient(150deg, rgba(45, 228, 255, 0.11), rgba(168, 88, 255, 0.07) 55%, rgba(255, 255, 255, 0) 100%);
+  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  animation: orb-bubble-in 420ms ease-out backwards;
+}
+.turn.assistant {
+  align-items: flex-start;
+}
+.turn.assistant .bubble {
+  border-top-left-radius: 6px;
+}
+.turn.user .bubble {
+  border-top-right-radius: 6px;
+  color: #f3fffe;
+  border-color: rgba(125, 211, 252, 0.42);
+  background-color: rgba(10, 18, 34, 0.6);
+  background-image: linear-gradient(135deg, rgba(45, 228, 255, 0.36), rgba(72, 132, 255, 0.36) 55%, rgba(168, 88, 255, 0.34));
+  box-shadow: 0 12px 28px -10px rgba(72, 132, 255, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.turn .who {
+  padding: 0 4px;
+  letter-spacing: 0.02em;
+}
+
+/* Copy button: icon and label swap, a soft glow on hover and when copied. */
+button.copy-btn {
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+button.copy-btn:hover {
+  box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.3), 0 0 14px -3px rgba(94, 200, 255, 0.5);
+}
+button.copy-btn.is-done {
+  background: rgba(62, 224, 200, 0.14);
+  box-shadow: 0 0 0 1px rgba(62, 224, 200, 0.4), 0 0 14px -3px rgba(62, 224, 200, 0.55);
+}
+.copy-ico {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+.copy-ico-in {
+  display: grid;
+  place-items: center;
+}
+
+/* Checklist: the active step breathes. */
+.tasklist {
+  background: rgba(10, 22, 30, 0.7);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: 0 10px 26px -14px rgba(0, 0, 0, 0.6), 0 0 22px -10px rgba(62, 224, 200, 0.45);
+}
+.task-icon-inner {
+  display: inline-flex;
+}
+
+/* Message bar buttons: spring on hover and press, with a glow. */
+.cmp-icon {
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 160ms ease,
+    transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.cmp-icon:hover:not(:disabled) {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.35), 0 0 16px -3px rgba(94, 200, 255, 0.55);
+}
+.cmp-icon:active:not(:disabled) {
+  transform: scale(0.88);
+  transition-duration: 90ms;
+}
+
+/* Quick actions: a spotlight follows the pointer across the card and lights its edge. */
+.quick-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: rgba(10, 12, 24, 0.55);
+  border-color: rgba(147, 197, 253, 0.2);
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 220ms ease, transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.quick-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  background: radial-gradient(150px circle at var(--mx, 50%) var(--my, 50%), rgba(94, 214, 255, 0.34), rgba(168, 88, 255, 0.14) 55%, transparent 75%);
+  transition: opacity 220ms ease;
+}
+.quick-btn:hover {
+  background: rgba(14, 18, 34, 0.7);
+  border-color: rgba(125, 211, 252, 0.55);
+  box-shadow: 0 10px 26px -12px rgba(72, 132, 255, 0.6), 0 0 0 1px rgba(125, 211, 252, 0.2);
+}
+.quick-btn:hover::before {
+  opacity: 1;
+}
+.quick-btn:active {
+  transform: scale(0.97);
+}
+
+/* A thin glass scrollbar in the panel (replaces the browser's scrollbar-color). */
+.orb-panel *:not(.chat-tabs) {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.orb-panel ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.orb-panel ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.orb-panel ::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(125, 211, 252, 0.55), rgba(168, 88, 255, 0.5));
+  background-clip: padding-box;
+}
+.orb-panel ::-webkit-scrollbar-thumb:hover {
+  background-image: linear-gradient(180deg, rgba(160, 230, 255, 0.85), rgba(200, 130, 255, 0.8));
+}
+.orb-panel ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+
+/* ---- v0.8.19: the spectrum border is the panel's one outer edge ----
+   The glass popover's content has 15 px of padding (p-4, 1rem at the 15 px root) and a 26 px
+   radius, and wraps its children in a positioned [data-glass-list]. The v0.8.18 border was
+   placed in that inner list, so it sat 15 px inside the glass rim with a smaller radius.
+   Now the panel has no padding of its own, the border hangs off the panel itself (inset 0),
+   and one variable (--panel-radius) sets the radius of the panel, the clip, the backgrounds
+   and the border. The content gets its own even padding (--panel-pad). */
+.orb-panel {
+  --panel-radius: 22px;
+  --panel-pad: 12px;
+  padding: 0 !important;
+  border-radius: var(--panel-radius) !important;
+  overflow: hidden !important;
+  clip-path: inset(0 round var(--panel-radius));
+}
+.orb-panel > [data-glass-list] {
+  position: static;
+}
+.orb-panel .orb-panel-content {
+  box-sizing: border-box;
+  padding: var(--panel-pad);
+}
+.orb-panel .orb-ambient,
+.orb-panel .dh-glow {
+  inset: 0;
+  border-radius: var(--panel-radius);
+}
+.orb-panel .spectrum-border {
+  inset: 0;
+  border-radius: var(--panel-radius);
+}
+.orb-panel .sb-ring {
+  padding: 2.5px;
+}
+/* Glow: an even spectrum layer stays under the turning comet, so no side goes dim; the glow
+   band is wider and blurred inward so it reads on all four sides. */
+.orb-panel .sb-ring.sb-glow {
+  padding: 7px;
+  filter: blur(6px);
+}
+.orb-panel .sb-glow .sb-base {
+  opacity: 0.55;
+}
+
+/* ---- v0.8.20: Actions & Shortcuts (search box, category groups, one switch per row) ---- */
+.actions-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0 6px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(8, 7, 14, 0.62);
+  color: #cfc9ff;
+  transition: border-color 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.actions-search:focus-within {
+  border-color: rgba(140, 132, 255, 0.8);
+  box-shadow: 0 0 0 2px rgba(91, 84, 245, 0.35);
+}
+.settings .actions-search input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #f4f1ea;
+}
+.actions-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.actions-group-title {
+  margin: 8px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9a93a8;
+}
+.shortcut-row.action-row {
+  grid-template-columns: 20px minmax(0, 1fr) auto 38px 28px 28px;
+  gap: 8px;
+}
+.action-row button.shortcut-key,
+.action-row .shortcut-fixed {
+  min-width: 108px;
+}
+.action-row .shortcut-fixed {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  text-align: center;
+}
+.action-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---- v0.8.21: document tray (card stack rewritten as Kibo's own code in v0.8.35, see THIRD_PARTY.md) ---- */
+.dt-tray {
+  position: relative;
+  z-index: 7;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  height: 80px;
+  margin: 0 2px;
+  padding: 0 4px;
+}
+.dt-slot {
+  position: relative;
+  flex: 0 1 204px;
+  min-width: 0;
+  height: 80px;
+}
+.dt-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.dt-hit.is-open {
+  z-index: 3;
+}
+button.dt-toggle {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.dt-hit:hover button.dt-toggle,
+button.dt-toggle:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+}
+button.dt-toggle:focus-visible {
+  outline: 2px solid rgba(140, 132, 255, 0.8);
+  outline-offset: -2px;
+}
+.dt-fan {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 3px;
+  width: 164px;
+  height: 200px;
+  margin-left: -82px;
+  transform-origin: 50% 100%;
+  font-family: inherit;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.dt-hit.is-open .dt-fan {
+  opacity: 1;
+}
+.dt-hit:not(.is-open) .dt-fan {
+  pointer-events: none;
+}
+.dt-card {
+  position: absolute;
+  inset: 0;
+  padding: 10px;
+  border-radius: 18px;
+  transform-origin: 50% 100%;
+  cursor: pointer;
+  will-change: transform;
+  background: linear-gradient(180deg, rgba(40, 36, 62, 0.97), rgba(20, 18, 34, 0.97));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 8px 22px rgba(0, 0, 0, 0.4);
+  color: #f4f1ea;
+}
+.dt-card[data-i="0"] {
+  background: linear-gradient(180deg, rgba(34, 31, 54, 0.97), rgba(17, 15, 29, 0.97));
+}
+.dt-card[data-i="2"] {
+  background: linear-gradient(180deg, rgba(46, 41, 70, 0.97), rgba(23, 20, 38, 0.97));
+}
+/* The spectrum edge (mint, blue, violet, magenta, amber): faint at rest, full on the hovered card. */
+.dt-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, #3ee0c8, #5b9bff, #8c84ff, #ff6ad5, #ffb86b);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.4;
+  pointer-events: none;
+  transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.dt-card.is-hot::before {
+  opacity: 1;
+}
+.dt-art {
+  position: relative;
+  height: 124px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.92);
+}
+.dt-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+.dt-hit[data-kind="output"] .dt-art {
+  height: 92px;
+}
+/* Grainy mesh gradients behind the type icons. */
+.dt-art[data-av] {
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    radial-gradient(70% 70% at var(--p1), var(--av-l) 0, transparent 70%),
+    radial-gradient(60% 60% at var(--p2), var(--av-p) 0, transparent 70%),
+    radial-gradient(75% 75% at var(--p3), var(--av-b) 0, transparent 72%),
+    var(--av-a);
+  background-blend-mode: overlay, normal, normal, normal, normal;
+}
+.dt-art[data-av="2"] { --av-l: #7fe3ff; --av-a: #2b8cff; --av-b: #5a35ff; --av-p: #cdf3ff; --p1: 102.9% 65.6%; --p2: 34.6% 107.4%; --p3: -5.9% 29.2%; }
+.dt-art[data-av="3"] { --av-l: #d6ff5a; --av-a: #22d39a; --av-b: #0a8a8f; --av-p: #efffb0; --p1: 65.6% -2.9%; --p2: 107.4% 65.4%; --p3: 29.2% 105.9%; }
+.dt-art[data-av="6"] { --av-l: #7dffea; --av-a: #1fa8ff; --av-b: #3a3cff; --av-p: #c9fff5; --p1: 90% 12%; --p2: 92% 92%; --p3: 4% 88%; }
+.dt-art[data-av="7"] { --av-l: #ffd3f1; --av-a: #c07bff; --av-b: #ff4f9a; --av-p: #f0dcff; --p1: 62.9% 103.6%; --p2: -7.4% 65.4%; --p3: 40.1% -8.8%; }
+.dt-art[data-av="8"] { --av-l: #c2ffd6; --av-a: #2fe08a; --av-b: #0a9a6a; --av-p: #e2ffec; --p1: 37.1% -3.6%; --p2: 107.4% 34.6%; --p3: 59.9% 108.8%; }
+.dt-art[data-av="10"] { --av-l: #bfa0ff; --av-a: #5a3cff; --av-b: #1a1ab0; --av-p: #e0d2ff; --p1: 103.6% 37.1%; --p2: 65.4% 107.4%; --p3: -8.8% 59.9%; }
+
+.dt-n {
+  margin: 10px 0 0;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  color: #9a93a8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dt-t {
+  margin: 3px 0 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #f4f1ea;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dt-acts {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+button.dt-btn,
+button.dt-x {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  cursor: pointer;
+  color: #d9d3ff;
+  background: rgba(255, 255, 255, 0.08);
+  transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+button.dt-btn {
+  width: 33px;
+  height: 32px;
+  border-radius: 10px;
+}
+button.dt-btn:hover,
+button.dt-x:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+button.dt-btn:active,
+button.dt-x:active {
+  transform: scale(0.92);
+}
+button.dt-btn:focus-visible,
+button.dt-x:focus-visible,
+button.dt-more:focus-visible {
+  outline: 2px solid rgba(140, 132, 255, 0.8);
+}
+button.dt-x {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(10, 9, 18, 0.72);
+  opacity: 0;
+}
+.dt-card:hover button.dt-x,
+.dt-tile:hover button.dt-x,
+button.dt-x:focus-visible {
+  opacity: 1;
+}
+button.dt-more {
+  position: absolute;
+  z-index: 6;
+  top: -38px;
+  left: 50%;
+  translate: -50% 0;
+  min-width: 64px;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #10231f;
+  background: linear-gradient(135deg, #3ee0c8, #8c84ff);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.dt-hit.is-open button.dt-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* The resting handle: a mini card with its type icon (or picture), and the stack's name, its newest
+   file and how many items sit under it. It fades out as the fan opens. */
+.dt-handle {
+  position: absolute;
+  z-index: 3;
+  left: 8px;
+  right: 6px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.dt-hit.is-open .dt-handle {
+  opacity: 0;
+}
+.dt-hit .dt-art.dt-mini {
+  flex: none;
+  width: 56px;
+  height: 68px;
+  border-radius: 12px;
+  color: rgba(255, 255, 255, 0.94);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 6px 14px rgba(0, 0, 0, 0.35);
+  overflow: visible;
+}
+.dt-mini > svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+.dt-mini img {
+  border-radius: 12px;
+}
+.dt-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #10231f;
+  background: linear-gradient(135deg, #3ee0c8, #8c84ff);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.dt-handle-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dt-label {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #f4f1ea;
+}
+.dt-handle-name {
+  font-size: 12.5px;
+  color: #d8d2c6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dt-handle-meta {
+  font-size: 11.5px;
+  color: #a39cb2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Preview and "all items" popovers, glass like the rest of the panel. */
+.dt-pop {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  max-height: min(320px, 55vh);
+  overflow: auto;
+  padding: 10px;
+  border-radius: 16px;
+  color: #f4f1ea;
+  background: rgba(13, 12, 22, 0.93);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 12px 34px rgba(0, 0, 0, 0.45);
+  animation: dt-pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  scrollbar-width: thin;
+}
+@keyframes dt-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+.dt-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.dt-pop-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dt-pop-meta {
+  font-size: 12px;
+  color: #9a93a8;
+  white-space: nowrap;
+}
+.dt-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 230px;
+  margin: 0 auto;
+  border-radius: 10px;
+}
+.dt-preview-text {
+  margin: 0;
+  max-height: 210px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: rgba(255, 255, 255, 0.05);
+  user-select: text;
+}
+.dt-preview-none {
+  margin: 0;
+  font-size: 13px;
+  color: #9a93a8;
+}
+.dt-pop-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+button.dt-text-btn {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 13px;
+  color: #e6e1ff;
+  background: rgba(255, 255, 255, 0.09);
+  cursor: pointer;
+}
+button.dt-text-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.dt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+.dt-tile {
+  position: relative;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 14px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.05);
+  transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.dt-tile:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.dt-tile .dt-art,
+.dt-tile[data-kind="output"] .dt-art {
+  height: 62px;
+}
+.dt-tile .dt-t {
+  font-size: 13px;
+}
+.dt-tile .dt-acts {
+  gap: 3px;
+}
+.dt-tile button.dt-btn {
+  width: 25px;
+  height: 25px;
+}
+
+/* ---- v0.8.22: "Drop to add to chat" while files are dragged over Kibo ---- */
+.drop-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  border-radius: var(--panel-radius, 22px);
+  pointer-events: none;
+  background: rgba(12, 11, 22, 0.42);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: drop-hint-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.drop-hint::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: calc(var(--panel-radius, 22px) - 6px);
+  padding: 2px;
+  background: linear-gradient(135deg, #3ee0c8, #5b9bff, #8c84ff, #ff6ad5, #ffb86b);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.drop-hint-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 24px;
+  border-radius: 18px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #f4f1ea;
+  background: rgba(24, 22, 40, 0.82);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 34px rgba(0, 0, 0, 0.45);
+}
+.drop-hint-card svg {
+  color: #7fe3d4;
+}
+@keyframes drop-hint-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* v0.8.23: Allow / Deny cards for Grok's file tools. */
+.perm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 2px 4px;
+}
+.perm-card {
+  padding: 12px 14px;
+  border-radius: 16px;
+  color: #f4f1ea;
+  background: rgba(24, 22, 40, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 28px rgba(0, 0, 0, 0.38);
+  animation: drop-hint-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.perm-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.perm-path {
+  margin-top: 3px;
+  font-size: 12px;
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.perm-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.perm-buttons button {
+  min-height: 32px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f4f1ea;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+.perm-buttons button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.perm-buttons .perm-allow {
+  background: linear-gradient(135deg, rgba(62, 224, 200, 0.55), rgba(91, 155, 255, 0.55));
+}
+.perm-buttons .perm-deny {
+  color: #ffb3b3;
+}
+
+/* v0.8.24: Settings > Permissions. */
+.perm-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.perm-tab .set-card {
+  gap: 10px;
+}
+.perm-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f4f1ea;
+}
+.perm-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.perm-folder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.perm-folder {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: rgba(244, 241, 234, 0.9);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.perm-tab button {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f4f1ea;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.perm-tab button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.perm-buttons-inline {
+  display: flex;
+  gap: 6px;
+}
+.perm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.perm-empty {
+  font-style: italic;
+}
+.perm-activity {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.perm-activity-row {
+  display: grid;
+  grid-template-columns: 96px 64px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: rgba(244, 241, 234, 0.86);
+  background: rgba(255, 255, 255, 0.03);
+}
+.perm-when {
+  opacity: 0.65;
+  white-space: nowrap;
+}
+.perm-action {
+  font-weight: 600;
+}
+.perm-activity-row .perm-path {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.perm-result {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: rgba(62, 224, 200, 0.16);
+  color: #8ff0e0;
+}
+.perm-result.is-asked_allowed {
+  background: rgba(91, 155, 255, 0.18);
+  color: #a9c6ff;
+}
+.perm-result.is-denied,
+.perm-result.is-off {
+  background: rgba(255, 106, 106, 0.16);
+  color: #ffb3b3;
+}
+.perm-result.is-error {
+  background: rgba(255, 184, 107, 0.16);
+  color: #ffd0a0;
+}
+.perm-footer {
+  text-align: center;
+  padding-bottom: 4px;
+}
+
+/* ---- v0.8.25: polish pass. One scale for type and spacing across the chat panel, calmer background
+   behind text, a header that lines up, readable bubbles, and tidy replies. ---- */
+.orb-panel {
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14.5px;
+  --fs-lg: 18px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+}
+
+/* Header: title and talk hint on the left as one block, the round buttons centered beside it. */
+.chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: 44px;
+  padding: 0 2px;
+}
+.chat-head-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.chat-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+.chat-head .talk-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  color: rgba(244, 241, 234, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-head-btns {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.chat-head-btns .chat-hdr-btn,
+.chat-head-btns .hdr-close {
+  width: 32px;
+  height: 32px;
+}
+
+/* Once there are messages (or Settings is open) the liquid-glass background backs off, so text
+   sits on a calm, darker field. An empty chat keeps the full-looking background. */
+.orb-panel .orb-ambient::after {
+  transition: background 360ms ease;
+}
+.orb-panel.is-calm .orb-ambient::after {
+  background: linear-gradient(180deg, rgba(3, 5, 10, 0.5), rgba(3, 5, 10, 0.66) 45%, rgba(3, 5, 10, 0.58));
+}
+.orb-panel.is-calm .orb-ambient[data-shape="egg"]::after {
+  background: rgba(6, 7, 12, 0.74);
+}
+.orb-panel.is-calm .dh-glow {
+  opacity: 0.55;
+}
+
+/* Thread and bubbles: a readable line length at any panel width, one type size, real lists. */
+.orb-panel .thread {
+  padding: var(--sp-1) 6px var(--sp-1) 2px;
+  scrollbar-gutter: stable;
+}
+.turn {
+  gap: 3px;
+  margin-bottom: var(--sp-3);
+}
+.turn .who {
+  font-size: var(--fs-xs);
+  color: rgba(244, 241, 234, 0.72);
+}
+.turn .bubble {
+  max-width: min(88%, 70ch);
+  padding: 10px 14px;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+.turn.assistant .bubble {
+  background-color: rgba(9, 11, 22, 0.84);
+}
+.bubble.markdown {
+  white-space: normal;
+}
+.bubble.markdown p {
+  white-space: pre-wrap;
+}
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown pre {
+  margin: 0 0 0.55em;
+}
+.markdown ul,
+.markdown ol {
+  padding-left: 1.3em;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li {
+  margin: 0.15em 0;
+}
+.markdown li > p {
+  margin: 0;
+}
+.markdown .code-block pre,
+.markdown pre {
+  white-space: pre;
+}
+
+/* The Copy row sits right under its bubble, lined up with the bubble's left edge. */
+.reply-actions {
+  gap: 2px;
+  margin: 0 0 0 4px;
+}
+button.copy-btn {
+  min-height: 26px;
+  padding: 3px 8px;
+  font-size: var(--fs-xs);
+}
+button.copy-btn:focus-visible,
+.chat-tab-main:focus-visible,
+.chat-tab-x:focus-visible,
+.chat-hdr-btn:focus-visible,
+.hdr-close:focus-visible,
+.settings-nav-item:focus-visible {
+  outline: 2px solid rgba(125, 211, 252, 0.7);
+  outline-offset: 2px;
+}
+
+/* Empty state. */
+.orb-panel .empty {
+  padding: var(--sp-2) 2px;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: #d8d2c6;
+}
+.orb-panel .empty p {
+  margin: 0 0 var(--sp-3);
+}
+
+/* Tabs row: same height as the other pills, a little air below the header. */
+.chat-tabs {
+  padding: 2px 2px var(--sp-1);
+}
+.chat-tab-main {
+  font-size: var(--fs-sm);
+}
+
+/* Composer: one corner radius and consistent icon buttons. */
+.composer-surface textarea {
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+.cmp-icon {
+  width: 36px;
+  height: 36px;
+}
+.cmp-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Settings on a narrow panel: the section list becomes a row of pills above the page, so the
+   page keeps the whole width. */
+.panel-body {
+  container-type: inline-size;
+}
+@container (max-width: 600px) {
+  .settings.settings-shell {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .settings-nav {
+    flex: none;
+    flex-direction: row;
+    gap: 4px;
+    flex-wrap: wrap;
+    padding: 4px;
+  }
+  .settings-nav-item {
+    flex: none;
+    padding: 5px 11px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .settings-nav-item.is-active {
+    box-shadow: inset 0 -2px 0 #f0b429;
+  }
+}
+
+/* v0.8.26: the connector tool card shows its arguments. */
+.perm-args {
+  margin: 6px 0 0;
+  max-height: 120px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: rgba(244, 241, 234, 0.85);
+  scrollbar-width: thin;
+}
+
+/* v0.8.26: Settings > Connectors. Same glass cards and buttons as Permissions. */
+.cx-tab .perm-buttons-inline {
+  flex-wrap: wrap;
+}
+.cx-tab button.cx-primary {
+  background: linear-gradient(135deg, rgba(62, 224, 200, 0.45), rgba(91, 155, 255, 0.45));
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.cx-tab button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cx-list,
+.cx-tools {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cx-server {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.cx-server.is-editing {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.cx-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cx-main {
+  flex: 1;
+  min-width: 0;
+}
+.cx-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.cx-sub {
+  margin-top: 2px;
+  font: 12px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  opacity: 0.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(244, 241, 234, 0.3);
+}
+.cx-dot.is-connected {
+  background: #3ee0c8;
+  box-shadow: 0 0 8px rgba(62, 224, 200, 0.7);
+}
+.cx-dot.is-connecting {
+  background: #f0b429;
+  animation: cx-pulse 1s ease-in-out infinite;
+}
+.cx-dot.is-error {
+  background: #ff7a7a;
+}
+.cx-dot.is-needs_oauth {
+  background: #b98bff;
+}
+@keyframes cx-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.cx-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(244, 241, 234, 0.8);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.cx-badge.is-ro {
+  color: #9ff0e2;
+  background: rgba(62, 224, 200, 0.12);
+  border-color: rgba(62, 224, 200, 0.3);
+}
+.cx-count {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.65;
+}
+.cx-status {
+  font-size: 12.5px;
+  line-height: 1.4;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+.cx-status.is-error {
+  color: #ffb3b3;
+  opacity: 1;
+}
+.cx-status.is-needs_oauth {
+  color: #d8c2ff;
+  opacity: 1;
+}
+.cx-tools-row,
+.cx-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cx-grow {
+  flex: 1;
+}
+.cx-approval {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.cx-approval > span {
+  opacity: 0.7;
+}
+.cx-confirm {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.cx-tab button.cx-danger {
+  color: #ffb3b3;
+  border-color: rgba(255, 122, 122, 0.4);
+}
+.cx-tab button.cx-expand {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  background: transparent;
+  border-color: transparent;
+}
+.cx-tab button.cx-expand:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.cx-chev {
+  width: 10px;
+  font-size: 11px;
+}
+.cx-tools {
+  gap: 4px;
+  padding: 4px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.cx-tool {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 2px;
+}
+.cx-tool .set-text {
+  flex: 1;
+  min-width: 0;
+}
+.cx-tool-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.cx-desc {
+  margin: 2px 0 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cx-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(13, 12, 22, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.cx-form-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+}
+.cx-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+}
+.cx-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13.5px;
+  color: #f4f1ea;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  outline: none;
+}
+.cx-input:focus-visible {
+  border-color: rgba(62, 224, 200, 0.6);
+  box-shadow: 0 0 0 2px rgba(62, 224, 200, 0.2);
+}
+textarea.cx-input {
+  resize: vertical;
+}
+.cx-mono {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12.5px;
+}
+.cx-seg {
+  display: inline-flex;
+  justify-self: start;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.cx-tab .cx-seg button {
+  padding: 4px 12px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+.cx-tab .cx-seg button.is-on {
+  background: rgba(240, 180, 41, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(240, 180, 41, 0.5);
+}
+.cx-pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cx-pairs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cx-pair {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cx-key {
+  flex: 1 1 120px;
+}
+.cx-value,
+.cx-masked {
+  flex: 2 1 160px;
+}
+.cx-masked {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 10px;
+  letter-spacing: 0.15em;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+}
+.cx-secret {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.cx-tab button.cx-small {
+  padding: 3px 10px;
+  font-size: 12px;
+  letter-spacing: normal;
+}
+.cx-tab button.cx-x {
+  padding: 2px 9px;
+  font-size: 15px;
+  line-height: 1;
+}
+.cx-note {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: rgba(62, 224, 200, 0.1);
+  border: 1px solid rgba(62, 224, 200, 0.25);
+  overflow-wrap: anywhere;
+}
+.cx-note.is-bad {
+  background: rgba(255, 122, 122, 0.1);
+  border-color: rgba(255, 122, 122, 0.3);
+  color: #ffd0d0;
+}
+.cx-note.is-warn {
+  background: rgba(240, 180, 41, 0.1);
+  border-color: rgba(240, 180, 41, 0.3);
+}
+.cx-json {
+  min-height: 120px;
+}
+
+/* ---- v0.8.34: Kibo's own switch, loader and message-bar surface ---- */
+
+.orb-switch {
+  position: relative;
+  flex: none;
+  width: var(--sw-w);
+  height: var(--sw-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--sw-r);
+  background: var(--sw-track);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition: background-color 240ms ease, box-shadow 240ms ease;
+}
+.orb-switch.is-on {
+  background: var(--sw-track-on);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2), 0 0 12px -2px var(--sw-track-on);
+}
+.orb-switch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.orb-switch:focus-visible {
+  outline: 2px solid rgba(125, 211, 252, 0.7);
+  outline-offset: 2px;
+}
+.orb-switch-thumb {
+  position: absolute;
+  top: var(--sw-inset);
+  left: var(--sw-inset);
+  width: var(--sw-thumb);
+  height: var(--sw-thumb);
+  border-radius: calc(var(--sw-r) - var(--sw-inset));
+  background: var(--sw-knob);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 280ms cubic-bezier(0.34, 1.5, 0.64, 1),
+    width 160ms ease,
+    background-color 240ms ease;
+}
+.orb-switch.is-on .orb-switch-thumb {
+  transform: translateX(var(--sw-travel));
+  background: var(--sw-knob-on);
+}
+.orb-switch:not(:disabled):active .orb-switch-thumb {
+  width: calc(var(--sw-thumb) * 1.25);
+}
+.orb-switch.is-on:not(:disabled):active .orb-switch-thumb {
+  transform: translateX(calc(var(--sw-travel) - var(--sw-thumb) * 0.25));
+}
+
+.orb-orbit {
+  display: inline-grid;
+  grid-template-columns: repeat(3, var(--od-size));
+  gap: var(--od-gap);
+}
+.orb-orbit i {
+  width: var(--od-size);
+  height: var(--od-size);
+  border-radius: 50%;
+  background: var(--od-color);
+  opacity: 0.22;
+  animation: orb-orbit-dot 1.2s linear infinite;
+  animation-delay: calc(var(--od-step, 0) * 0.15s - 1.2s);
+}
+.orb-orbit i.is-empty {
+  visibility: hidden;
+  animation: none;
+}
+@keyframes orb-orbit-dot {
+  0%, 100% { opacity: 0.22; box-shadow: none; }
+  10% { opacity: 1; box-shadow: 0 0 5px var(--od-glow); }
+  35% { opacity: 0.22; box-shadow: none; }
+}
+
+.voice-surface {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(30, 34, 48, 0.62), rgba(14, 16, 26, 0.7));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 18px 50px -14px rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+}
+.voice-surface-wave {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+}
+.voice-surface-wave canvas {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  display: block;
+}
+.voice-surface-content {
+  position: relative;
+  z-index: 1;
+}
+
+.orb-shimmer {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0.4) 35%, #ffffff 50%, rgba(255, 255, 255, 0.4) 65%, rgba(255, 255, 255, 0.4) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: orb-shimmer-sweep 1.8s linear infinite;
+}
+@keyframes orb-shimmer-sweep {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
+
+.mic-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.mic-cluster-sub {
+  max-width: 0;
+  opacity: 0;
+  transform: translateX(14px) scale(0.6);
+  overflow: hidden;
+  pointer-events: none;
+  transition: max-width 260ms ease, opacity 200ms ease, transform 300ms cubic-bezier(0.34, 1.5, 0.64, 1);
+}
+.mic-cluster.is-open .mic-cluster-sub {
+  max-width: 40px;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-orbit i,
+  .orb-shimmer {
+    animation: none;
+  }
+  .orb-shimmer {
+    color: rgba(255, 255, 255, 0.8);
+  }
+  .orb-switch-thumb,
+  .mic-cluster-sub {
+    transition: none;
+  }
+}

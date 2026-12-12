@@ -1,0 +1,378 @@
+[
+  {
+    "id": "ask",
+    "label": "Ask Grok",
+    "icon": "BubbleChatIcon",
+    "category": "Chat",
+    "keywords": "chat message type question",
+    "panel": true
+  },
+  {
+    "id": "new-chat",
+    "label": "New chat",
+    "icon": "SparklesIcon",
+    "category": "Chat",
+    "keywords": "tab conversation",
+    "panel": true,
+    "phrases": [
+      "^(?:new chat|new tab|new conversation|(?:start|open) (?:a )?new (?:chat|tab|conversation))$"
+    ]
+  },
+  {
+    "id": "clear-history",
+    "label": "Clear history",
+    "icon": "Delete02Icon",
+    "category": "Chat",
+    "keywords": "delete conversation current tab",
+    "panel": true
+  },
+  {
+    "id": "attach-file",
+    "label": "Attach a file",
+    "icon": "Attachment01Icon",
+    "category": "Chat",
+    "keywords": "file picture image upload document",
+    "panel": true,
+    "phrases": [
+      "^(?:attach|add|upload) (?:a )?(?:file|picture|image|document)$"
+    ]
+  },
+  {
+    "id": "save-output",
+    "label": "Save last output",
+    "icon": "Download04Icon",
+    "category": "Chat",
+    "keywords": "export file markdown code document tray save answer reply",
+    "phrases": [
+      "^(?:save|export) (?:that|this|it|the last (?:answer|reply|output|response))(?: as a file| to a file| as markdown| as a document)?$"
+    ]
+  },
+  {
+    "id": "clear-context",
+    "label": "Clear context",
+    "icon": "FolderRemoveIcon",
+    "category": "Chat",
+    "keywords": "remove attachments files snips captures tray",
+    "phrases": [
+      "^(?:clear|remove) (?:the |my |all )?(?:context|attachments|attached files)$"
+    ]
+  },
+  {
+    "id": "clear-outputs",
+    "label": "Clear output tray",
+    "icon": "Layers01Icon",
+    "category": "Chat",
+    "keywords": "documents files tray outputs"
+  },
+  {
+    "id": "talk",
+    "label": "Talk to Grok (push-to-talk)",
+    "icon": "Mic01Icon",
+    "category": "Voice",
+    "hotkey": "Ctrl+Shift+V",
+    "native": "talk",
+    "keywords": "voice microphone record speak"
+  },
+  {
+    "id": "ptt-right-shift",
+    "label": "Hold Right Shift to talk",
+    "icon": "KeyboardIcon",
+    "category": "Voice",
+    "gesture": "Hold Right Shift",
+    "setting": "pttRightShift",
+    "settingDefault": true,
+    "keywords": "voice push to talk ptt hold right shift key"
+  },
+  {
+    "id": "mute",
+    "label": "Mute Grok's voice",
+    "icon": "VolumeOffIcon",
+    "category": "Voice",
+    "keywords": "sound speech tts unmute",
+    "phrases": [
+      "^(?:mute|unmute)(?: your voice| yourself| grok| the voice| voice)?$"
+    ]
+  },
+  {
+    "id": "analyze",
+    "label": "Analyze window",
+    "icon": "AiViewIcon",
+    "category": "Capture",
+    "hotkey": "Ctrl+Alt+A",
+    "native": "analyze",
+    "quick": true,
+    "keywords": "screen what's on window look"
+  },
+  {
+    "id": "snip",
+    "label": "Snip part of the screen",
+    "icon": "ScissorsIcon",
+    "category": "Capture",
+    "hotkey": "Ctrl+Alt+S",
+    "native": "snip",
+    "quick": true,
+    "closePanel": true,
+    "keywords": "screenshot crop capture",
+    "phrases": [
+      "^(?:snip|screenshot|take a screenshot|(?:snip|capture|grab|crop) (?:the |my |a |part of (?:the |my )?)?screen)$"
+    ]
+  },
+  {
+    "id": "circle",
+    "label": "Circle to ask",
+    "icon": "CursorPointer01Icon",
+    "category": "Capture",
+    "gesture": "Hold Ctrl+Shift, then draw",
+    "setting": "circleSnip",
+    "settingDefault": true,
+    "keywords": "circle draw area screen"
+  },
+  {
+    "id": "selection",
+    "label": "Act on highlighted text",
+    "icon": "Note01Icon",
+    "category": "Highlighted text",
+    "hotkey": "Ctrl+Alt+E",
+    "native": "selection",
+    "quick": true,
+    "keywords": "selected selection copy highlighted",
+    "phrases": [
+      "^(?:act on|use|do something with) (?:the |my )?(?:highlighted|selected)(?: text| part| bit)?$"
+    ]
+  },
+  {
+    "id": "explain",
+    "label": "Explain the highlighted text",
+    "icon": "InformationCircleIcon",
+    "category": "Highlighted text",
+    "native": "selection",
+    "pick": "explain",
+    "menu": true,
+    "keywords": "what does mean",
+    "phrases": [
+      "^(?:explain) {target}$"
+    ],
+    "short": "Explain"
+  },
+  {
+    "id": "summarize",
+    "label": "Summarize the highlighted text",
+    "icon": "Note01Icon",
+    "category": "Highlighted text",
+    "native": "selection",
+    "pick": "summarize",
+    "menu": true,
+    "keywords": "short brief",
+    "phrases": [
+      "^(?:summari[sz]e|sum up|tldr) {target}$"
+    ],
+    "short": "Summarize"
+  },
+  {
+    "id": "translate",
+    "label": "Translate the highlighted text",
+    "icon": "TranslateIcon",
+    "category": "Highlighted text",
+    "native": "selection",
+    "pick": "translate",
+    "menu": true,
+    "keywords": "language english spanish",
+    "phrases": [
+      "^(?:translate) {target}$"
+    ],
+    "short": "Translate"
+  },
+  {
+    "id": "rewrite",
+    "label": "Rewrite the highlighted text",
+    "icon": "PencilEdit02Icon",
+    "category": "Highlighted text",
+    "native": "selection",
+    "pick": "rewrite",
+    "menu": true,
+    "keywords": "edit improve grammar",
+    "phrases": [
+      "^(?:rewrite|rephrase|reword|improve|polish) {target}$"
+    ],
+    "short": "Rewrite"
+  },
+  {
+    "id": "media-play-pause",
+    "label": "Play / pause music",
+    "icon": "PlayCircleIcon",
+    "category": "Media",
+    "quick": false,
+    "keywords": "music song player toggle"
+  },
+  {
+    "id": "media-next",
+    "label": "Next track",
+    "icon": "NextIcon",
+    "category": "Media",
+    "quick": false,
+    "keywords": "skip music song"
+  },
+  {
+    "id": "media-previous",
+    "label": "Previous track",
+    "icon": "PreviousIcon",
+    "category": "Media",
+    "quick": false,
+    "keywords": "back music song"
+  },
+  {
+    "id": "whats-playing",
+    "label": "What's playing",
+    "icon": "MusicNote01Icon",
+    "category": "Media",
+    "quick": false,
+    "keywords": "song track music"
+  },
+  {
+    "id": "pc-stats",
+    "label": "PC stats",
+    "icon": "CpuIcon",
+    "category": "PC",
+    "quick": true,
+    "keywords": "cpu ram memory disk gpu temperature usage health",
+    "phrases": [
+      "^(?:hows|how is) my (?:pc|computer|machine)(?: doing| running)?$",
+      "^(?:check |show )?(?:my )?(?:pc|computer) (?:stats|status|health|usage)$",
+      "^(?:whats|what is) my (?:cpu|ram|memory|disk|gpu) (?:usage|use|temperature|temp)$"
+    ]
+  },
+  {
+    "id": "autohide-fullscreen",
+    "label": "Hide Kibo for full-screen apps",
+    "icon": "FullScreenIcon",
+    "category": "PC",
+    "gesture": "Automatic",
+    "setting": "autohideFullscreen",
+    "settingDefault": true,
+    "keywords": "game movie fullscreen"
+  },
+  {
+    "id": "toggle",
+    "label": "Show / hide Kibo",
+    "icon": "ViewIcon",
+    "category": "Companion",
+    "hotkey": "Ctrl+Alt+O",
+    "native": "toggle",
+    "keywords": "toggle visibility"
+  },
+  {
+    "id": "toggle-panel",
+    "label": "Open / close the chat panel",
+    "icon": "ComputerIcon",
+    "category": "Companion",
+    "keywords": "panel chat window"
+  },
+  {
+    "id": "switch-companion",
+    "label": "Switch companion",
+    "icon": "UserIcon",
+    "category": "Companion",
+    "keywords": "character next skin",
+    "phrases": [
+      "^(?:switch|change|next) (?:the )?(?:companion|character|skin)$"
+    ]
+  },
+  {
+    "id": "palette",
+    "label": "Command palette",
+    "icon": "CommandIcon",
+    "category": "App",
+    "hotkey": "Ctrl+Shift+K",
+    "native": "palette",
+    "panel": true,
+    "note": "Also Ctrl+K inside the panel",
+    "keywords": "commands search abilities actions",
+    "phrases": [
+      "^(?:(?:open|show) (?:the )?)?(?:command palette|commands)$"
+    ]
+  },
+  {
+    "id": "settings",
+    "label": "Settings",
+    "icon": "Settings01Icon",
+    "category": "App",
+    "panel": true,
+    "phrases": [
+      "^(?:(?:open|show) )?(?:the )?settings$"
+    ]
+  },
+  {
+    "id": "settings-account",
+    "label": "Settings: Account",
+    "icon": "AccountSetting01Icon",
+    "category": "Settings",
+    "panel": true,
+    "listed": false,
+    "keywords": "api key model"
+  },
+  {
+    "id": "settings-voice",
+    "label": "Settings: Voice",
+    "icon": "Mic01Icon",
+    "category": "Settings",
+    "panel": true,
+    "listed": false,
+    "keywords": "voice speech"
+  },
+  {
+    "id": "settings-companion",
+    "label": "Settings: Companion",
+    "icon": "UserIcon",
+    "category": "Settings",
+    "panel": true,
+    "listed": false,
+    "keywords": "size character"
+  },
+  {
+    "id": "settings-about",
+    "label": "Settings: About me",
+    "icon": "InformationCircleIcon",
+    "category": "Settings",
+    "panel": true,
+    "listed": false,
+    "keywords": "name notes"
+  },
+  {
+    "id": "settings-shortcuts",
+    "label": "Settings: Actions & Shortcuts",
+    "icon": "KeyboardIcon",
+    "category": "Settings",
+    "panel": true,
+    "listed": false,
+    "keywords": "hotkeys keys shortcuts"
+  },
+  {
+    "id": "settings-advanced",
+    "label": "Settings: Advanced",
+    "icon": "Settings01Icon",
+    "category": "Settings",
+    "panel": true,
+    "listed": false,
+    "keywords": "advanced"
+  },
+  {
+    "id": "quit",
+    "label": "Quit Kibo",
+    "icon": "ArrowTurnBackwardIcon",
+    "category": "App",
+    "listed": false,
+    "keywords": "exit close"
+  },
+  {
+    "id": "open-app",
+    "label": "Open an app",
+    "icon": "GridViewIcon",
+    "category": "PC",
+    "quick": false,
+    "panel": true,
+    "keywords": "launch start program application",
+    "phrases": [
+      "^(?:open|launch) (?:up )?(?:the |my )?([a-z0-9][a-z0-9 .+-]{0,38})$"
+    ]
+  }
+]
