@@ -1,4 +1,4 @@
-// The message bar's surface, Kibo's own (v0.8.34).
+// The message bar's surface, Sidekix's own (v0.8.34).
 //
 // VoiceSurface: a dark glass panel with a light wave along its bottom edge drawn on a 2D canvas.
 // Voice-shaped from the real mic or speech level while listening or replying, a soft scanning
@@ -6,7 +6,7 @@
 // or paused, and restarts on a state change.
 // ShimmerText: a light sweep across a status label (CSS only).
 // MicCluster: the mic button with the mute button sliding out beside it (CSS only).
-// Written for Kibo; no third-party code.
+// Written for Sidekix; no third-party code.
 
 import { useEffect, useRef, type ReactNode } from "react";
 

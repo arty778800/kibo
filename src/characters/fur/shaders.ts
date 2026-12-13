@@ -1,5 +1,5 @@
-// GLSL for Kibo's companions: stacked shells drawn in one instanced call (shell 0 is the skin), and small
-// quads for the face. Written for Kibo (shell texturing is the standard public technique).
+// GLSL for Sidekix's companions: stacked shells drawn in one instanced call (shell 0 is the skin), and small
+// quads for the face. Written for Sidekix (shell texturing is the standard public technique).
 
 export const FUR_VS = `#version 300 es
 precision highp float;
@@ -218,7 +218,7 @@ uniform vec2 uSize;
 uniform vec3 uColor;
 uniform float uAlpha;
 uniform float uLed;  // v0.8.35: 1 = LED face behind glass (Droid): no white catchlights, a little brighter
-uniform float uSpirit;  // v0.9.0: 1 = Kibo's glossy obsidian-navy eyes (iris, warm gold + white catchlights, blue lower glint)
+uniform float uSpirit;  // v0.9.0: 1 = Art's glossy obsidian-navy eyes (iris, warm gold + white catchlights, blue lower glint)
 out vec4 o;
 const vec3 K_IRIS = vec3(0.071, 0.106, 0.290);
 const vec3 K_CATCH = vec3(1.0, 0.890, 0.639);
@@ -285,7 +285,7 @@ void main() {
 
 // v0.8.35: the non-fur companions. The bare surface is drawn once (no shells): Ditto's translucent
 // gummy gel (uStyle 1), Droid's satin ceramic shell with an obsidian visor (uStyle 2) and, since v0.9.0,
-// Kibo's satin twilight-indigo spirit with aurora wings and a champagne-gold starlight core (uStyle 3).
+// Art's satin twilight-indigo spirit with aurora wings and a champagne-gold starlight core (uStyle 3).
 export const SKIN_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
@@ -350,7 +350,7 @@ void main() {
 export const SKIN_FS = `#version 300 es
 precision highp float;
 in vec3 vRest; in vec3 vN; in vec3 vWorld; in vec3 vBallDir; in vec2 vPart; in float vOcc;
-uniform int uStyle;        // 1 gel (Ditto), 2 bot (Droid), 3 spirit (Kibo)
+uniform int uStyle;        // 1 gel (Ditto), 2 bot (Droid), 3 spirit (Art)
 uniform float uTime, uBlush, uBallAmt;
 uniform vec2 uSpan;        // model floor and top
 uniform vec3 uEye, uCheekL, uCheekR, uFaceL, uFaceR, uMouth;
@@ -373,7 +373,7 @@ const vec3 K_EDGE = vec3(1.0, 0.549, 0.259);
 const vec3 K_SPILL = vec3(1.0, 0.722, 0.353);
 const vec3 K_SHEEN = vec3(0.549, 0.702, 1.0);
 const vec3 K_BLUSH = vec3(1.0, 0.545, 0.482);
-// Kibo's three feather lobes (rest pose, |x| and y), 7 samples each along the lobe bezier.
+// Art's three feather lobes (rest pose, |x| and y), 7 samples each along the lobe bezier.
 const vec2 WP[21] = vec2[21](
   vec2(0.42, 0.5), vec2(0.5517, 0.6822), vec2(0.6933, 0.8422), vec2(0.845, 0.98), vec2(1.0067, 1.0956), vec2(1.1783, 1.1889), vec2(1.36, 1.26),
   vec2(0.42, 0.4), vec2(0.5939, 0.525), vec2(0.7622, 0.6333), vec2(0.925, 0.725), vec2(1.0822, 0.8), vec2(1.2339, 0.8583), vec2(1.38, 0.9),
@@ -400,7 +400,7 @@ vec3 ramp(float t) {
 float band(float d, float w) { float aa = fwidth(d) + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, abs(d)); }
 float rrect(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 float blob(vec3 p, vec3 c, float s) { vec3 d = p - c; return exp(-dot(d, d) / s); }
-// Kibo: wing parameter t (0 root, 1 feather tip), soft-nearest over the lobe polylines so lobes blend without seams.
+// Art: wing parameter t (0 root, 1 feather tip), soft-nearest over the lobe polylines so lobes blend without seams.
 float wingT(vec2 q) {
   float d2[18];
   float tt[18];
@@ -438,7 +438,7 @@ float rhomb(vec2 p, vec2 b) {
   float d = length(p - 0.5 * b * vec2(1.0 - h, 1.0 + h));
   return d * sign(p.x * b.y + p.y * b.x - b.x * b.y);
 }
-// 4-point star (same as kiboStar in kibo.ts)
+// 4-point star (same as artStar in art.ts)
 float star4(vec2 p) { return min(rhomb(p, vec2(0.1, 0.235)), rhomb(p, vec2(0.235, 0.1))) - 0.02; }
 vec3 coreRamp(float x) {
   x = clamp(x, 0.0, 1.0);
@@ -550,7 +550,7 @@ void main() {
       col = mix(col, bc, ballK);
     }
   } else {
-    // ---- Kibo: satin twilight-indigo vinyl, aurora-to-sunrise wings, champagne-gold starlight core ----
+    // ---- Art: satin twilight-indigo vinyl, aurora-to-sunrise wings, champagne-gold starlight core ----
     float coreI = uCore.x;
     vec3 base = mix(K_LOW, K_HIGH, smoothstep(-1.0, 0.9, r.y));
     float wingW = smoothstep(0.02, 0.35, vPart.y);
@@ -613,7 +613,7 @@ void main() {
 }`;
 
 
-// v0.9.0: Kibo's floating halo ring (and, balled up, its tilted planetary ring): a torus in brushed champagne gold.
+// v0.9.0: Art's floating halo ring (and, balled up, its tilted planetary ring): a torus in brushed champagne gold.
 export const RING_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 aUV;
@@ -656,7 +656,7 @@ void main() {
   o = vec4(col, 1.0);
 }`;
 
-// v0.9.0: camera-facing sprites for Kibo: the orbiting 4-point star spark (uShape 1) and soft glows (uShape 0).
+// v0.9.0: camera-facing sprites for Art: the orbiting 4-point star spark (uShape 1) and soft glows (uShape 0).
 export const SPARK_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 aCorner;

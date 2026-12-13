@@ -1,6 +1,6 @@
 // Signed-distance building blocks for the companions' bodies. These are the standard, widely
 // published SDF primitives and operators (ellipsoid bound, polynomial smooth minimum, rounded box,
-// round cone, 2D polygon and extrusion), written for Kibo.
+// round cone, 2D polygon and extrusion), written for Sidekix.
 
 /** Distance estimate to an axis-aligned ellipsoid with radii (rx, ry, rz), centred at the origin. */
 export function ellipsoid(x: number, y: number, z: number, rx: number, ry: number, rz: number) {

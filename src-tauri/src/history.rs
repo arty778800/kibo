@@ -1,7 +1,7 @@
 //! Chat transcript on disk. Pictures are not stored: a dropped image can be
 //! many megabytes, and the next launch only needs the words.
 //!
-//! Windows: `%APPDATA%\com.kibo.app\history.json`
+//! Windows: `%APPDATA%\com.sidekix.app\history.json`
 
 use serde::{Deserialize, Serialize};
 use std::fs;

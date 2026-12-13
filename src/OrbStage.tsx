@@ -1,4 +1,4 @@
-// The orb is Kibo's own OrbSphere (v0.8.34), driven entirely through its props. Kibo's moods pick its
+// The orb is Sidekix's own OrbSphere (v0.8.34), driven entirely through its props. Sidekix's moods pick its
 // energy, colours and speed; two small eyes can sit on top (off unless "Show eyes" is on).
 // Frames are paced for the CPU budget: full rate while something happens, 20 fps when the
 // orb sits quietly (15 fps after two quiet minutes), so the ribbons always drift. Only while
@@ -126,7 +126,7 @@ export function OrbStage({
     poke,
   });
 
-  // Flying companion (Jetpack Guy): cruises across the screen while Kibo is busy (listening,
+  // Flying companion (Jetpack Guy): cruises across the screen while Sidekix is busy (listening,
   // thinking, talking, running a task), then flies home and settles when it is idle again.
   const flyer = !!character.flyer;
   const [flyFacing, setFlyFacing] = useState<"left" | "right">("right");
@@ -298,7 +298,7 @@ export function OrbStage({
   useEffect(() => () => hideTip(), []);
 
   const orb = sphereFor(mood, level, boost);
-  const title = stats ? tipLines(stats).join(". ") : "Kibo";
+  const title = stats ? tipLines(stats).join(". ") : "Sidekix";
 
   return (
     <div className="orb-slot">
@@ -386,7 +386,7 @@ export function OrbStage({
   );
 }
 
-/** Which drawing a sprite or Lottie companion shows for Kibo's mood. */
+/** Which drawing a sprite or Lottie companion shows for Sidekix's mood. */
 function characterState(mood: Mood, bouncing: boolean, wandering: StateName): StateName {
   if (bouncing) return "startup";
   if (mood === "listening" || mood === "thinking" || mood === "talking") return mood;

@@ -63,7 +63,7 @@ pub struct ConnectorsView {
 }
 
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_config_dir().map_err(|err| format!("Could not find Kibo's config folder: {err}"))
+    app.path().app_config_dir().map_err(|err| format!("Could not find Sidekix's config folder: {err}"))
 }
 
 fn pairs(id: &str, kind: &str, list: &[Pair]) -> Vec<PairView> {
@@ -154,7 +154,7 @@ pub async fn connectors_remove(app: AppHandle, id: String) -> Result<ConnectorsV
     view(&app)
 }
 
-/// v0.8.29: the "Add the browser" button (Playwright MCP in Edge, with Kibo's own profile).
+/// v0.8.29: the "Add the browser" button (Playwright MCP in Edge, with Sidekix's own profile).
 #[tauri::command]
 pub fn connectors_add_browser(app: AppHandle) -> Result<ConnectorsView, String> {
     let dir = config_dir(&app)?;
@@ -245,10 +245,10 @@ pub async fn permit(ctx: &ToolCtx<'_>, target: &Target, args: &Map<String, Value
     let label = format!("{} · {}", target.server_name, target.tool);
     let dir = ctx.host.config_dir();
     let Some(server) = mcp::load_servers(&dir).into_iter().find(|s| s.id == target.server_id) else {
-        return Err(("error", "error: that connector was removed in Kibo's Settings.".into()));
+        return Err(("error", "error: that connector was removed in Sidekix's Settings.".into()));
     };
     match mcp::decide(&server, &target.tool, target.read_only) {
-        Verdict::Off => Err(("off", format!("error: {label} is turned off in Kibo's Settings > Connectors. Don't try it again."))),
+        Verdict::Off => Err(("off", format!("error: {label} is turned off in Sidekix's Settings > Connectors. Don't try it again."))),
         Verdict::Free => Ok(("allowed", server)),
         Verdict::Ask => {
             let pretty = serde_json::to_string_pretty(&Value::Object(args.clone())).unwrap_or_default();
@@ -272,7 +272,7 @@ pub async fn permit(ctx: &ToolCtx<'_>, target: &Target, args: &Map<String, Value
                     });
                     Ok(("asked_allowed", server))
                 }
-                Decision::Deny => Err(("denied", format!("denied: The user did not allow Kibo to use {label}. Don't try again unless the user asks."))),
+                Decision::Deny => Err(("denied", format!("denied: The user did not allow Sidekix to use {label}. Don't try again unless the user asks."))),
             }
         }
     }
@@ -350,7 +350,7 @@ mod tests {
         use crate::chat::Outgoing;
         use crate::tools::tests::block;
         let appdata = std::env::var("APPDATA").expect("APPDATA");
-        let settings = crate::settings::load_stored(&std::path::Path::new(&appdata).join("com.kibo.app").join("settings.json")).expect("settings").normalized();
+        let settings = crate::settings::load_stored(&std::path::Path::new(&appdata).join("com.sidekix.app").join("settings.json")).expect("settings").normalized();
         assert!(!settings.api_key.is_empty(), "no API key in settings");
         let history = |text: &str| vec![Outgoing { role: "user".into(), text: text.into(), image: None }];
         let host = TestHost::new("e2e-mcp");
@@ -370,12 +370,12 @@ mod tests {
             assert_eq!(status.state, "connected", "{}", status.error);
 
             *host.answers.lock().unwrap() = vec![Decision::Allow];
-            crate::responses::ask(&host, &settings, history("Use the Everything connector's echo tool to echo exactly: kibo mcp works. Then tell me what it returned."), false, Vec::new()).await.expect("ask");
+            crate::responses::ask(&host, &settings, history("Use the Everything connector's echo tool to echo exactly: sidekix mcp works. Then tell me what it returned."), false, Vec::new()).await.expect("ask");
             let reply = host.text.lock().unwrap().clone();
             let asks: Vec<(String, String)> = host.asks.lock().unwrap().iter().map(|a| (a.action.to_string(), a.tool.clone())).collect();
             eprintln!("asks: {asks:?}\nsteps: {:?}\nreply: {reply}", host.steps.lock().unwrap());
             assert!(asks.iter().any(|(action, tool)| action == "mcp" && tool == "echo"), "the card asked for echo");
-            assert!(reply.to_lowercase().contains("kibo mcp works"), "the echo came back");
+            assert!(reply.to_lowercase().contains("sidekix mcp works"), "the echo came back");
             let activity = host.activity.lock().unwrap().clone();
             assert!(activity.iter().any(|a| a.action == "mcp" && a.tool == "Everything · echo" && a.result == "asked_allowed"));
             assert!(host.steps.lock().unwrap().iter().any(|s| s == "Everything · echo"));

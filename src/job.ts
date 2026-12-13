@@ -1,4 +1,4 @@
-// The steps of whatever Kibo is doing right now, shown as a checklist at the top of the chat.
+// The steps of whatever Sidekix is doing right now, shown as a checklist at the top of the chat.
 // Generic on purpose: a later tool loop can push its own steps with `pushStep`.
 
 export type StepStatus = "active" | "done" | "error";

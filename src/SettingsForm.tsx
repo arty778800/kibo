@@ -21,11 +21,11 @@ const CONSOLE_URL = "https://console.x.ai/";
 type SectionId = "account" | "voice" | "companion" | "about" | "shortcuts" | "permissions" | "connectors" | "advanced";
 
 const SECTIONS: { id: SectionId; title: string; hint: string }[] = [
-  { id: "account", title: "Account", hint: "Your xAI API key and the Grok model Kibo talks to." },
-  { id: "voice", title: "Voice", hint: "How you talk to Kibo and how it answers out loud." },
+  { id: "account", title: "Account", hint: "Your xAI API key and the Grok model Sidekix talks to." },
+  { id: "voice", title: "Voice", hint: "How you talk to Sidekix and how it answers out loud." },
   { id: "companion", title: "Companion", hint: "Pick who sits on your desktop and how big they are." },
   { id: "about", title: "About me", hint: "What Grok should know about you." },
-  { id: "shortcuts", title: "Actions & Shortcuts", hint: "Everything Kibo can do, with its shortcut. Click a shortcut and press the new keys. Changes apply right away." },
+  { id: "shortcuts", title: "Actions & Shortcuts", hint: "Everything Sidekix can do, with its shortcut. Click a shortcut and press the new keys. Changes apply right away." },
   { id: "permissions", title: "Permissions", hint: "What Grok may read, write and replace on your PC, and which tools it gets." },
   { id: "connectors", title: "Connectors", hint: "MCP servers that give Grok more tools, and when Grok must ask before using them." },
   { id: "advanced", title: "Advanced", hint: "Occasional options." },
@@ -81,7 +81,7 @@ interface SettingsFormProps {
   abilities: Ability[];
 }
 
-/** A Settings boolean, drawn with Kibo's own switch, with an optional one-line hint. */
+/** A Settings boolean, drawn with Sidekix's own switch, with an optional one-line hint. */
 const titleCase = (word: string) => word[0].toUpperCase() + word.slice(1);
 
 /** v0.8.28: steps the companion through all ten feelings and the fur ball, one after another. */
@@ -325,14 +325,14 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
 
           {section === "voice" && (
             <div className="set-card">
-              <Field id="voice" label="Voice" hint="The xAI voice Kibo speaks with.">
+              <Field id="voice" label="Voice" hint="The xAI voice Sidekix speaks with.">
                 <Choice id="voice" value={settings.voiceId} options={VOICES} onChange={(voiceId) => patch({ voiceId })} />
               </Field>
               <SettingSwitch
                 id="ptt-right-shift"
                 checked={settings.pttRightShift !== false}
                 onChange={(checked) => patch({ pttRightShift: checked })}
-                hint="Hold Right Shift anywhere, even while Kibo is in the background, and release to send. Left Shift and a quick tap (a capital letter) never start it. Ctrl+Shift+V still works."
+                hint="Hold Right Shift anywhere, even while Sidekix is in the background, and release to send. Left Shift and a quick tap (a capital letter) never start it. Ctrl+Shift+V still works."
               >
                 Push-to-Talk (Hold Right Shift)
               </SettingSwitch>
@@ -397,7 +397,7 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
               {characterById(settings.skin || DEFAULT_CHARACTER).type === "fluffy" && (
                 <fieldset className="character-picker">
                   <legend className="set-label">Preview feelings</legend>
-                  <p className="set-hint">Plays each feeling on your companion in turn, then the fur ball it curls into while Kibo thinks.</p>
+                  <p className="set-hint">Plays each feeling on your companion in turn, then the fur ball it curls into while Sidekix thinks.</p>
                   <FluffyPreviewControl />
                 </fieldset>
               )}
@@ -490,13 +490,13 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
                 Fade out when a fullscreen app is in front
               </SettingSwitch>
               <SettingSwitch id="login-start" checked={settings.launchAtLogin} onChange={(checked) => patch({ launchAtLogin: checked })}>
-                Start Kibo when Windows starts
+                Start Sidekix when Windows starts
               </SettingSwitch>
               <SettingSwitch
                 id="allow-analysis"
                 checked={settings.allowWindowAnalysis !== false}
                 onChange={(checked) => patch({ allowWindowAnalysis: checked })}
-                hint="Kibo captures a window only when you ask, and sends the picture to xAI with your question. It is never saved."
+                hint="Sidekix captures a window only when you ask, and sends the picture to xAI with your question. It is never saved."
               >
                 Allow window analysis
               </SettingSwitch>
@@ -507,7 +507,7 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
                 id="offer-help"
                 checked={settings.offerHelp !== false}
                 onChange={(checked) => patch({ offerHelp: checked })}
-                hint="Kibo only asks; nothing is captured unless you say yes."
+                hint="Sidekix only asks; nothing is captured unless you say yes."
               >
                 Offer help when something goes wrong
               </SettingSwitch>
@@ -515,9 +515,9 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
                 id="brain-api"
                 checked={settings.brainApi === true}
                 onChange={(checked) => patch({ brainApi: checked })}
-                hint="Other apps on this PC can talk to Grok through Kibo. Off by default."
+                hint="Other apps on this PC can talk to Grok through Sidekix. Off by default."
               >
-                Let other apps use Kibo's brain (local only)
+                Let other apps use Sidekix's brain (local only)
               </SettingSwitch>
               {settings.brainApi === true && (
                 <div className="brain-row">
@@ -566,7 +566,7 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
                   Clear history
                 </button>
                 <button type="button" className="danger" onClick={() => void quitApp()}>
-                  Quit Kibo
+                  Quit Sidekix
                 </button>
               </div>
             </div>

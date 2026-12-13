@@ -15,7 +15,7 @@ interface ComposerProps {
   draft: string;
   placeholder: string;
   busy: boolean;
-  /** Kibo is working on something (a job checklist is running). */
+  /** Sidekix is working on something (a job checklist is running). */
   working: boolean;
   /** Grok is still writing its answer. */
   streaming: boolean;
@@ -37,7 +37,7 @@ interface ComposerProps {
 
 /**
  * v0.8.16: the message bar. One glass surface holds the text box and its buttons. Since v0.8.34 the
- * surface is Kibo's own VoiceSurface: a light wave along its bottom edge, voice-shaped while listening
+ * surface is Sidekix's own VoiceSurface: a light wave along its bottom edge, voice-shaped while listening
  * or replying (the real mic or speech level), a sweeping glow while Grok thinks, and nothing (no
  * frames at all) at rest. The mute button slides out beside the mic.
  *

@@ -1,4 +1,4 @@
-// v0.8.20: the one list of everything Kibo can do.
+// v0.8.20: the one list of everything Sidekix can do.
 //
 // The list itself is src/actions.json (id, label, icon, category, default shortcut, quick button,
 // dropdown, voice phrases). Rust embeds the same file (src-tauri/src/actions.rs), so the two sides

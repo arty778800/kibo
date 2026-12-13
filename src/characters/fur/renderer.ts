@@ -1,9 +1,9 @@
-// Kibo's own companion renderer (v0.8.32): WebGL2 shell-texture fur for the companions, with feelings,
+// Sidekix's own companion renderer (v0.8.32): WebGL2 shell-texture fur for the companions, with feelings,
 // gestures, the thinking fur ball, and mood colour (tip hue shifts, listening/talking rim glow,
 // a colour swirl while balled up). Same controller shape FluffyFigure has always driven.
 // v0.8.35: material styles. "fur" (Tama) is the 56-shell path, unchanged; "gel" (Ditto) and "bot" (Droid)
 // draw the bare surface once with SKIN_FS (one draw call, no shells).
-// v0.9.0: "spirit" (Kibo, the flagship default): SKIN_FS style 3, plus a floating gold halo ring (RING_*),
+// v0.9.0: "spirit" (Art, the flagship default): SKIN_FS style 3, plus a floating gold halo ring (RING_*),
 // an orbiting 4-point star spark and a soft starlight bloom (SPARK_*); balled up, the halo becomes a tilted planetary ring.
 import { CHARACTER_IDS, characterDef, type CharacterDef } from "./characters";
 import { buildMesh, type FurMesh } from "./mesh";
@@ -26,11 +26,11 @@ const rgb = (hex: string): Vec3 => {
 const GLOW: Record<GlowKind, Vec3> = { listening: [0.35, 0.85, 1], talking: [1, 0.72, 0.32] };
 /** Droid's LED face colour at rest (#53f2ff); feelings shift it. */
 const LED: Vec3 = [0.325, 0.949, 1];
-/** Kibo: champagne gold (#e8c27a), the spark (#ffd36b), the core (#ffcf5c) and the mouth (#2a0f22). */
-const KIBO_GOLD: Vec3 = [0.91, 0.761, 0.478];
-const KIBO_SPARK: Vec3 = [1, 0.827, 0.42];
-const KIBO_CORE: Vec3 = [1, 0.812, 0.361];
-const KIBO_MOUTH: Vec3 = [0.165, 0.059, 0.133];
+/** Art: champagne gold (#e8c27a), the spark (#ffd36b), the core (#ffcf5c) and the mouth (#2a0f22). */
+const ART_GOLD: Vec3 = [0.91, 0.761, 0.478];
+const ART_SPARK: Vec3 = [1, 0.827, 0.42];
+const ART_CORE: Vec3 = [1, 0.812, 0.361];
+const ART_MOUTH: Vec3 = [0.165, 0.059, 0.133];
 const RING_SEG = 128;
 const RING_SIDES = 12;
 const DEG = Math.PI / 180;
@@ -146,7 +146,7 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
 
-  let id = CHARACTER_IDS.includes(String(options.character)) ? String(options.character) : "kibo";
+  let id = CHARACTER_IDS.includes(String(options.character)) ? String(options.character) : "art";
   let def: CharacterDef = characterDef(id);
   let mesh: FurMesh = buildMesh(def);
   let vao: WebGLVertexArrayObject | null = null;
@@ -423,7 +423,7 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
     // LED colour (Droid): follows the feeling, pulses while listening or talking
     const ledK = 1 + 0.35 * glow.a * pulse;
     const led: Vec3 = [0, 1, 2].map((i) => mix(LED[i], tint.c[i], tint.a * 0.85) * ledK) as Vec3;
-    // Kibo's starlight core: a slow shimmer, driven by the voice pulse while talking, a slow 0.6 Hz breathe while thinking (balled up)
+    // Art's starlight core: a slow shimmer, driven by the voice pulse while talking, a slow 0.6 Hz breathe while thinking (balled up)
     let coreI = 0.85 + 0.15 * Math.sin(time * 1.6);
     if (glowKind === "talking") coreI = mix(coreI, 0.9 + 0.55 * pulse, glow.a);
     else if (glowKind === "listening") coreI = mix(coreI, 1 + 0.12 * pulse, glow.a);
@@ -560,7 +560,7 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
           gl.uniform4f(fu("uP1"), p.lookX, p.lookY, 0, 0);
           gl.uniform1f(fu("uLift"), len * 0.55);
         } else if (f.kind === "mouth") {
-          if (style === "spirit") color = KIBO_MOUTH;
+          if (style === "spirit") color = ART_MOUTH;
           gl.uniform4f(fu("uP0"), curMouth, p.mouthW, p.mouthH, 0);
           gl.uniform1f(fu("uLift"), len * 0.55);
         } else if (f.kind === "nose") {
@@ -587,7 +587,7 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
     drawFx();
   };
 
-  /** Kibo's halo ring (planetary ring when balled up), the orbiting star spark and the starlight bloom. */
+  /** Art's halo ring (planetary ring when balled up), the orbiting star spark and the starlight bloom. */
   const drawSpirit = (ballR: number, ballO: Vec3, coreI: number) => {
     const w = smoothstep(0, 1, ball);
     const bob = 0.02 * Math.sin(time * 1.4) * (1 - w);
@@ -603,7 +603,7 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
     gl.uniform1f(ring.u("uR"), R);
     gl.uniform1f(ring.u("uTube"), mix(0.015, 0.008, w));
     gl.uniform3fv(ring.u("uEye"), eye);
-    gl.uniform3fv(ring.u("uColor"), KIBO_GOLD);
+    gl.uniform3fv(ring.u("uColor"), ART_GOLD);
     gl.uniform1f(ring.u("uEmit"), mix(0.06, 0.3, w) + 0.08 * glow.a);
     gl.bindVertexArray(ringVao);
     gl.drawElements(gl.TRIANGLES, ringCount, gl.UNSIGNED_SHORT, 0);
@@ -623,7 +623,7 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
     gl.uniform3fv(spark.u("uCamU"), camU);
     // starlight bloom in front of the chest core (the front of the orb when balled up)
     const coreAt: Vec3 = [mix(0, ballO[0], w), mix(-0.34, ballO[1], w), mix(0.8, ballO[2] + ballR + 0.03, w)];
-    const coreCol = [0, 1, 2].map((i) => mix(KIBO_CORE[i], tint.c[i], 0.5 * tint.a)) as Vec3;
+    const coreCol = [0, 1, 2].map((i) => mix(ART_CORE[i], tint.c[i], 0.5 * tint.a)) as Vec3;
     gl.uniform3fv(spark.u("uC"), coreAt);
     gl.uniform1f(spark.u("uSize"), 0.34);
     gl.uniform3fv(spark.u("uColor"), coreCol);
@@ -638,7 +638,7 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
     const twinkle = 1 + 0.12 * Math.sin(time * 5.3);
     gl.uniform3fv(spark.u("uC"), sparkAt);
     gl.uniform1f(spark.u("uSize"), mix(0.165, 0.19, w) * twinkle);
-    gl.uniform3fv(spark.u("uColor"), KIBO_SPARK);
+    gl.uniform3fv(spark.u("uColor"), ART_SPARK);
     gl.uniform1f(spark.u("uAlpha"), 1);
     gl.uniform1f(spark.u("uSpin"), time * 0.8);
     gl.uniform1f(spark.u("uShape"), 1);
@@ -683,7 +683,7 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
       sctx.fill();
     }
     if ((def.style ?? "fur") === "spirit" && ball < 0.5) {
-      // Kibo floats: a faint warm starlight pool under it
+      // Art floats: a faint warm starlight pool under it
       const ga = (0.18 + 0.2 * glow.a) * (1 - 2 * ball);
       const rg = sctx.createRadialGradient(cx, cy, 0, cx, cy, rx * 0.7);
       rg.addColorStop(0, "rgba(255,207,92," + ga.toFixed(3) + ")");

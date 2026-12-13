@@ -1,7 +1,7 @@
 //! A file dropped on the orb. Images become a data URL for Grok's vision
 //! input. Text files are inlined, trimmed so a huge log cannot flood the chat.
 //!
-//! v0.8.21: this is also where Kibo writes documents (the document tray's output cards): code
+//! v0.8.21: this is also where Sidekix writes documents (the document tray's output cards): code
 //! blocks saved as files and answers exported as .md land in `documents\<tab>\` next to the
 //! settings. Open, Copy, Save to folder and Reveal only ever touch files inside that folder.
 
@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager};
 #[serde(rename_all = "camelCase")]
 pub struct DroppedFile {
     pub name: String,
-    /// "image", "text", or "file" (v0.8.22: attached by name and path, Kibo couldn't read its text).
+    /// "image", "text", or "file" (v0.8.22: attached by name and path, Sidekix couldn't read its text).
     pub kind: String,
     pub text: String,
     pub image_data_url: Option<String>,
@@ -23,7 +23,7 @@ pub struct DroppedFile {
     pub size: u64,
     /// Where the file is on disk.
     pub path: Option<String>,
-    /// For "file": why Kibo couldn't read it, in plain words.
+    /// For "file": why Sidekix couldn't read it, in plain words.
     pub note: Option<String>,
 }
 
@@ -156,7 +156,7 @@ pub fn read_drop(path: String) -> Result<DroppedFile, String> {
         .unwrap_or("")
         .to_ascii_lowercase();
     if size > MAX_READ_BYTES {
-        return Ok(attached(name, path, size, "over 25 MB, so Kibo didn't read it in"));
+        return Ok(attached(name, path, size, "over 25 MB, so Sidekix didn't read it in"));
     }
     let bytes = fs::read(path).map_err(|err| format!("Could not read {name}: {err}"))?;
     if let Some(mime) = image_mime(&ext) {
@@ -184,11 +184,11 @@ pub fn extract_text(ext: &str, bytes: &[u8]) -> Result<String, &'static str> {
         "docx" => {
             return match docx_text(bytes) {
                 Some(text) if !text.is_empty() => Ok(text),
-                _ => Err("Kibo couldn't read the text of this Word file"),
+                _ => Err("Sidekix couldn't read the text of this Word file"),
             };
         }
-        "pdf" => return pdf_text(bytes).ok_or("Kibo couldn't read the text of this PDF (it may be scanned)"),
-        "doc" => return Err("old Word format; save it as .docx or .txt to let Kibo read it"),
+        "pdf" => return pdf_text(bytes).ok_or("Sidekix couldn't read the text of this PDF (it may be scanned)"),
+        "doc" => return Err("old Word format; save it as .docx or .txt to let Sidekix read it"),
         _ => {}
     }
     if image_mime(ext).is_some() {
@@ -197,7 +197,7 @@ pub fn extract_text(ext: &str, bytes: &[u8]) -> Result<String, &'static str> {
     let known_text = TEXT_EXTS.contains(&ext) || ext.is_empty();
     match decode_text(bytes) {
         Some(text) if known_text || !text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) => Ok(text),
-        _ => Err("not a text file, so Kibo attached it by name"),
+        _ => Err("not a text file, so Sidekix attached it by name"),
     }
 }
 
@@ -206,7 +206,7 @@ pub fn ext_of(path: &Path) -> String {
     path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
-/// A file type Kibo reads as plain text.
+/// A file type Sidekix reads as plain text.
 pub fn is_text_ext(ext: &str) -> bool {
     TEXT_EXTS.contains(&ext)
 }
@@ -215,7 +215,7 @@ pub fn is_image(path: &Path) -> bool {
     image_mime(&ext_of(path)).is_some()
 }
 
-/// The biggest file Kibo reads in.
+/// The biggest file Sidekix reads in.
 pub const MAX_READ: u64 = MAX_READ_BYTES;
 
 #[derive(Debug, Serialize)]
@@ -224,7 +224,7 @@ pub struct FileInfo {
     pub name: String,
     pub path: String,
     pub size: u64,
-    /// "image", "text" (Kibo can read it: text, code, .docx, .pdf) or "file".
+    /// "image", "text" (Sidekix can read it: text, code, .docx, .pdf) or "file".
     pub kind: String,
 }
 
@@ -250,9 +250,9 @@ pub fn file_info(path: String) -> Result<FileInfo, String> {
     Ok(FileInfo { name, path: plain(&real), size: meta.len(), kind: kind.into() })
 }
 
-// ---- documents Kibo writes (v0.8.21) ----
+// ---- documents Sidekix writes (v0.8.21) ----
 
-/// The biggest document Kibo writes or reads back.
+/// The biggest document Sidekix writes or reads back.
 const MAX_DOC_BYTES: usize = 2_000_000;
 
 #[derive(Serialize)]
@@ -267,7 +267,7 @@ fn docs_root(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_config_dir()
-        .map_err(|err| format!("Could not find Kibo's folder: {err}"))?;
+        .map_err(|err| format!("Could not find Sidekix's folder: {err}"))?;
     Ok(dir.join("documents"))
 }
 
@@ -310,9 +310,9 @@ fn unique_in(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{stem}-{}{ext}", std::process::id()))
 }
 
-/// v0.8.23: a document an Output card may open: one Kibo saved in its documents folder, or a
+/// v0.8.23: a document an Output card may open: one Sidekix saved in its documents folder, or a
 /// file Grok wrote with `write_file` (the workspace, folders the user always allowed, or a file they
-/// allowed one at a time, which Kibo remembers).
+/// allowed one at a time, which Sidekix remembers).
 fn doc_path(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
     if let Ok(found) = inside(&docs_root(app)?, path) {
         return Ok(found);
@@ -321,18 +321,18 @@ fn doc_path(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
     if wanted.is_file() && crate::tools::is_known_output(app, &wanted) {
         Ok(wanted)
     } else {
-        Err("Kibo only opens documents it saved itself.".into())
+        Err("Sidekix only opens documents it saved itself.".into())
     }
 }
 
 /// `path` as a real path inside `root`, or an error. Symlinks and `..` are resolved first.
 fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     let wanted = fs::canonicalize(path).map_err(|_| "That document is no longer there.".to_string())?;
-    let root = fs::canonicalize(root).map_err(|_| "Kibo has not saved any documents yet.".to_string())?;
+    let root = fs::canonicalize(root).map_err(|_| "Sidekix has not saved any documents yet.".to_string())?;
     if wanted.starts_with(&root) && wanted.is_file() {
         Ok(wanted)
     } else {
-        Err("Kibo only opens documents it saved itself.".into())
+        Err("Sidekix only opens documents it saved itself.".into())
     }
 }
 
@@ -364,7 +364,7 @@ pub fn save_document(app: AppHandle, tab: String, name: String, content: String)
     })
 }
 
-/// The text of a document Kibo saved (for a preview or Copy).
+/// The text of a document Sidekix saved (for a preview or Copy).
 #[tauri::command]
 pub fn doc_read(app: AppHandle, path: String) -> Result<String, String> {
     let path = doc_path(&app, &path)?;

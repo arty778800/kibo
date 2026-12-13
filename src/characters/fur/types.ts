@@ -1,4 +1,4 @@
-// The controller FluffyFigure drives (Kibo's own fur renderer).
+// The controller FluffyFigure drives (Sidekix's own fur renderer).
 export type FluffyMood = "happy" | "sad" | "angry" | "surprised" | "sleepy" | "curious" | "excited" | "confused" | "shy" | "love";
 export type GlowKind = "listening" | "talking";
 

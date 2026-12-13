@@ -419,9 +419,9 @@ function impact(speed: number, s: number, kind: "floor" | "wall") {
 }
 
 // ---------------------------------------------------------------------------
-// Flying companions (Jetpack Guy): while Kibo is busy he cruises back and forth across the
+// Flying companions (Jetpack Guy): while Sidekix is busy he cruises back and forth across the
 // current monitor's work area on smooth eased legs, turning around at the edges, and when
-// Kibo is done he flies home to where he started and settles on the taskbar there.
+// Sidekix is done he flies home to where he started and settles on the taskbar there.
 // Uses the same requestAnimationFrame loop and `orb_move` as drag and toss, and only while
 // he is actually flying.
 

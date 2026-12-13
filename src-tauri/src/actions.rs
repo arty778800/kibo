@@ -1,4 +1,4 @@
-//! The one list of everything Kibo can do (v0.8.20).
+//! The one list of everything Sidekix can do (v0.8.20).
 //!
 //! `src/actions.json` is the single source of truth. The page imports it (src/abilities.ts) and this
 //! file embeds the same text, so the id, label, default shortcut and where an action shows up can

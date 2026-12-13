@@ -1,17 +1,17 @@
 [package]
-name = "kibo"
+name = "sidekix"
 version = "0.9.0"
 description = "A living desktop companion for Windows: hold Right Shift to talk to Grok."
 authors = ["arty778800"]
-repository = "https://github.com/arty778800/kibo"
+repository = "https://github.com/arty778800/sidekix"
 license-file = "../LICENSE"
 publish = false
 edition = "2024"
 
-# The lib name must not be `kibo` or the Windows linker gets confused
+# The lib name must not be `sidekix` or the Windows linker gets confused
 # between the library and the executable. Tauri's template explains this.
 [lib]
-name = "kibo_lib"
+name = "sidekix_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -39,7 +39,7 @@ sysinfo = "0.36"
 # Windows 11 Mica / Acrylic behind the chat panel. No effect on Linux.
 window-vibrancy = "0.8"
 tauri-plugin-notification = "2"
-# Writes the current-user Run key so Kibo can start with Windows.
+# Writes the current-user Run key so Sidekix can start with Windows.
 tauri-plugin-autostart = "2"
 pdf-extract = "0.12.1"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

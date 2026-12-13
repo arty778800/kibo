@@ -1,8 +1,8 @@
-// OrbSphere: the built-in orb, Kibo's own WebGL2 renderer (v0.8.34).
+// OrbSphere: the built-in orb, Sidekix's own WebGL2 renderer (v0.8.34).
 // A glass sphere with soft light ribbons flowing inside it, a fresnel rim, a highlight and a halo.
 // Mood is driven through props (energy, level, hue, colours); values ease toward their targets so
 // mood changes glide. The loop runs on requestAnimationFrame, so frameCap.ts paces it while idle.
-// Written for Kibo from standard techniques (value noise, fbm, fresnel). No third-party code.
+// Written for Sidekix from standard techniques (value noise, fbm, fresnel). No third-party code.
 
 import { useEffect, useRef, type CSSProperties } from "react";
 

@@ -1,4 +1,4 @@
-// OrbitDots: a tiny "working" indicator, Kibo's own (v0.8.34).
+// OrbitDots: a tiny "working" indicator, Sidekix's own (v0.8.34).
 // Eight dots in a 3x3 ring light up one after another. Pure CSS animation (`.orb-orbit` in styles.css).
 
 import type { CSSProperties } from "react";

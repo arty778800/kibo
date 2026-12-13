@@ -1,4 +1,4 @@
-// Kibo's own spring motion for the document tray (rewritten from scratch in v0.8.35).
+// Sidekix's own spring motion for the document tray (rewritten from scratch in v0.8.35).
 //
 // A damped harmonic oscillator, evaluated in closed form rather than integrated step by step:
 // for a state (offset from the target, velocity) and an elapsed time, the exact solution of

@@ -283,8 +283,8 @@ mod imp {
             let instance = GetModuleHandleW(None).ok()?;
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("KiboGlowOverlay"),
-                w!("Kibo overlay"),
+                w!("SidekixGlowOverlay"),
+                w!("Sidekix overlay"),
                 WS_POPUP,
                 x,
                 y,
@@ -470,7 +470,7 @@ mod imp {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(wndproc),
                 hInstance: instance.into(),
-                lpszClassName: w!("KiboGlowOverlay"),
+                lpszClassName: w!("SidekixGlowOverlay"),
                 ..Default::default()
             };
             RegisterClassExW(&class);

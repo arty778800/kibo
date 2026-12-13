@@ -1,7 +1,7 @@
 /**
  * SmoothUI "Unlock Face ID" (https://smoothui.dev), MIT license.
- * Copied verbatim from the SmoothUI registry; Kibo adds only this note.
- * Kibo drives it in controlled mode (see Wizard.tsx and LaunchFace.tsx).
+ * Copied verbatim from the SmoothUI registry; Sidekix adds only this note.
+ * Sidekix drives it in controlled mode (see Wizard.tsx and LaunchFace.tsx).
  */
 "use client";
 

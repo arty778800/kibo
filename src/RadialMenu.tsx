@@ -17,7 +17,7 @@ const ACTIONS = [
 
 export function RadialMenu({ onAction, onPreview }: RadialMenuProps) {
   return (
-    <div className="radial" role="menu" aria-label="Kibo actions">
+    <div className="radial" role="menu" aria-label="Sidekix actions">
       {ACTIONS.map((action, index) => {
         const angle = (-90 + index * (360 / ACTIONS.length)) * (Math.PI / 180);
         const radius = 165;

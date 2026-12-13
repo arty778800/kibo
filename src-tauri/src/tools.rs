@@ -1,10 +1,10 @@
-//! v0.8.23: Grok's own tools, run by Kibo when Grok calls them through xAI function calling.
+//! v0.8.23: Grok's own tools, run by Sidekix when Grok calls them through xAI function calling.
 //!
 //! One registry (`TOOLS`) holds each tool's name, description and JSON parameters; `run` does the
 //! work. New tools (apps, web, commands) slot in by adding a spec and a match arm.
 //!
 //! Files and permissions:
-//! - The workspace is `Documents\Kibo` (made if missing). A relative path means "in the workspace".
+//! - The workspace is `Documents\Sidekix` (made if missing). A relative path means "in the workspace".
 //! - Reading is free for files in the chat's context, inside the workspace, inside folders the user
 //!   chose "Always allow" for, and files Grok wrote. Writing a new file is free in the workspace
 //!   and always-allowed folders.
@@ -122,7 +122,7 @@ pub struct ToolSpec {
 pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "read_file",
-        description: "Read a file on the user's PC: text and code files, .docx and .pdf (their text). Long files come back in pieces of lines; use offset to read on. A relative path is in Kibo's workspace.",
+        description: "Read a file on the user's PC: text and code files, .docx and .pdf (their text). Long files come back in pieces of lines; use offset to read on. A relative path is in Sidekix's workspace.",
         parameters: || json!({
             "type": "object",
             "properties": {
@@ -135,7 +135,7 @@ pub const TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "write_file",
-        description: "Create a text file on the user's PC (any text: .txt, .md, .csv, .json, code). Parent folders are made. A relative path is in Kibo's workspace, where writing needs no permission. If the file exists, this fails unless overwrite is true, and overwriting asks the user first.",
+        description: "Create a text file on the user's PC (any text: .txt, .md, .csv, .json, code). Parent folders are made. A relative path is in Sidekix's workspace, where writing needs no permission. If the file exists, this fails unless overwrite is true, and overwriting asks the user first.",
         parameters: || json!({
             "type": "object",
             "properties": {
@@ -247,7 +247,7 @@ pub async fn run(ctx: &ToolCtx<'_>, name: &str, arguments: &str) -> String {
     *ctx.perms.lock().unwrap() = load_permissions(&ctx.host.config_dir());
     let result = if known && ctx.perms.lock().unwrap().tool_off(name) {
         *ctx.verdict.lock().unwrap() = Some("off");
-        Err(format!("The {name} tool is turned off in Kibo's Settings > Permissions."))
+        Err(format!("The {name} tool is turned off in Sidekix's Settings > Permissions."))
     } else {
         match name {
         "read_file" => read_file(ctx, &text("path"), args.get("offset").and_then(Value::as_u64), args.get("limit").and_then(Value::as_u64)).await,
@@ -266,7 +266,7 @@ pub async fn run(ctx: &ToolCtx<'_>, name: &str, arguments: &str) -> String {
             ctx.host.status(&out);
             Ok(out)
         }
-        _ => Err(format!("Kibo does not have a tool named {name}.")),
+        _ => Err(format!("Sidekix does not have a tool named {name}.")),
         }
     };
     let summary = match &result {
@@ -462,7 +462,7 @@ pub async fn permit(ctx: &ToolCtx<'_>, access: Access, path: &Path, tool: &str) 
             } else {
                 "Settings > Permissions says never"
             };
-            return Err(format!("denied: Kibo may not {action} {} ({why}). Don't try again unless the user changes that.", files::plain(path)));
+            return Err(format!("denied: Sidekix may not {action} {} ({why}). Don't try again unless the user changes that.", files::plain(path)));
         }
         Gate::Ask => {}
     }
@@ -489,13 +489,13 @@ pub async fn permit(ctx: &ToolCtx<'_>, access: Access, path: &Path, tool: &str) 
         }
         Decision::Deny => {
             ctx.verdict("denied");
-            Err(format!("denied: The user did not allow Kibo to {action} {}. Don't try again unless the user asks.", files::plain(path)))
+            Err(format!("denied: The user did not allow Sidekix to {action} {}. Don't try again unless the user asks.", files::plain(path)))
         }
     }
 }
 
 /// Output cards may open files Grok wrote (v0.8.23): in the workspace, an always-allowed
-/// folder, or a file Kibo recorded writing.
+/// folder, or a file Sidekix recorded writing.
 pub fn is_known_output(app: &AppHandle, path: &Path) -> bool {
     let Ok(dir) = app.path().app_config_dir() else { return false };
     let workspace = std::fs::canonicalize(workspace_dir(app)).ok();
@@ -504,7 +504,7 @@ pub fn is_known_output(app: &AppHandle, path: &Path) -> bool {
         || load_list(&dir, WRITTEN).iter().any(|file| file == path)
 }
 
-/// The workspace: the folder chosen in Settings > Permissions, else `Documents\Kibo`. Made if missing.
+/// The workspace: the folder chosen in Settings > Permissions, else `Documents\Sidekix`. Made if missing.
 pub fn workspace_dir(app: &AppHandle) -> PathBuf {
     if let Ok(dir) = app.path().app_config_dir() {
         if let Some(custom) = load_permissions(&dir).workspace.filter(|w| !w.trim().is_empty()) {
@@ -524,7 +524,12 @@ pub(crate) fn default_workspace_dir(app: &AppHandle) -> PathBuf {
         .ok()
         .or_else(|| std::env::var("USERPROFILE").ok().map(|home| PathBuf::from(home).join("Documents")))
         .unwrap_or_else(std::env::temp_dir);
-    let dir = docs.join("Kibo");
+    let dir = docs.join("Sidekix");
+    let legacy = docs.join("Kibo");
+    if !dir.exists() && legacy.is_dir() {
+        // Workspace made before the rename: keep the user's files where they are.
+        return legacy;
+    }
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -591,7 +596,7 @@ async fn write_file(ctx: &ToolCtx<'_>, raw: &str, content: &str, overwrite: bool
     *ctx.existed.lock().unwrap() = exists;
     if exists && !overwrite {
         return Err(format!(
-            "{} already exists. Pick another name, or call write_file again with overwrite: true to replace it (Kibo will ask the user).",
+            "{} already exists. Pick another name, or call write_file again with overwrite: true to replace it (Sidekix will ask the user).",
             files::plain(&path)
         ));
     }
@@ -794,7 +799,7 @@ pub fn answer_permission(key: u64, decision: String) -> bool {
     sender.is_some_and(|tx| tx.send(decision).is_ok())
 }
 
-/// Kibo's workspace folder, for the page.
+/// Sidekix's workspace folder, for the page.
 #[tauri::command]
 pub fn workspace_path(app: AppHandle) -> String {
     files::plain(&std::fs::canonicalize(workspace_dir(&app)).unwrap_or_else(|_| workspace_dir(&app)))

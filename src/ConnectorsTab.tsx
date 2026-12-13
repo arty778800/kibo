@@ -246,7 +246,7 @@ function ServerForm({ id, initial, onSaved, onCancel }: { id: string | null; ini
       ) : (
         <Pairs label="Headers" keyHint="Authorization" list={draft.headers} onChange={(headers) => patch({ headers })} />
       )}
-      <p className="set-hint">Values marked secret (and names like token, key or password) are kept in Windows Credential Manager, not in Kibo's settings file.</p>
+      <p className="set-hint">Values marked secret (and names like token, key or password) are kept in Windows Credential Manager, not in Sidekix's settings file.</p>
       {note && (
         <p className={note.ok ? "cx-note" : "cx-note is-bad"} role="status">
           {note.text}

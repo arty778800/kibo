@@ -1,4 +1,4 @@
-// OrbSwitch: Kibo's own on/off switch (v0.8.34).
+// OrbSwitch: Sidekix's own on/off switch (v0.8.34).
 // A button with role="switch"; the thumb slides with a small overshoot and widens while pressed.
 // Plain React and CSS (`.orb-switch` in styles.css). No third-party code.
 

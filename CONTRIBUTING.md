@@ -1,6 +1,6 @@
-# Contributing to Kibo
+# Contributing to Sidekix
 
-Thanks for your interest in Kibo. Kibo is proprietary software (see [LICENSE](LICENSE)); changes are made by, or with the permission of, the maintainer.
+Thanks for your interest in Sidekix. Sidekix is proprietary software (see [LICENSE](LICENSE)); changes are made by, or with the permission of, the maintainer.
 
 ## Setup
 

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Kibo",
+  "productName": "Sidekix",
   "version": "0.9.0",
-  "identifier": "com.kibo.app",
+  "identifier": "com.sidekix.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Kibo",
+        "title": "Sidekix",
         "width": 128,
         "height": 128,
         "resizable": false,
@@ -45,7 +45,7 @@
     "publisher": "arty778800",
     "copyright": "Copyright (c) 2026 arty778800. All rights reserved.",
     "shortDescription": "A living desktop companion for Windows: hold Right Shift to talk to Grok.",
-    "longDescription": "Kibo is a live 3D desktop companion for Windows, connected to the Grok API. Hold Right Shift to talk, circle or highlight something on screen to ask about it, and click the companion to chat.",
+    "longDescription": "Sidekix is a live 3D desktop companion for Windows, connected to the Grok API. Hold Right Shift to talk, circle or highlight something on screen to ask about it, and click the companion to chat.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -62,7 +62,7 @@
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
         "displayLanguageSelector": false,
-        "startMenuFolder": "Kibo"
+        "startMenuFolder": "Sidekix"
       }
     }
   }

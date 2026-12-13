@@ -1,7 +1,7 @@
-//! "Act on highlighted text": press the hotkey, Kibo copies whatever is highlighted in the app
+//! "Act on highlighted text": press the hotkey, Sidekix copies whatever is highlighted in the app
 //! in front (a simulated Ctrl+C), reads it, then puts the old clipboard back.
 //!
-//! The hotkey itself (Ctrl+Alt+E by default) is still held when the handler runs, so Kibo
+//! The hotkey itself (Ctrl+Alt+E by default) is still held when the handler runs, so Sidekix
 //! waits until the modifier keys are up before it sends Ctrl+C. If the clipboard doesn't
 //! change within a moment, nothing was highlighted and the old clipboard is left alone.
 
@@ -215,7 +215,7 @@ mod win {
         let keys = [key(VK_CONTROL, false), key(VK_C, false), key(VK_C, true), key(VK_CONTROL, true)];
         let sent = unsafe { SendInput(keys.len() as u32, keys.as_ptr(), std::mem::size_of::<Input>() as i32) };
         if sent != keys.len() as u32 {
-            return Err("Windows didn't let Kibo send Ctrl+C to that app.".into());
+            return Err("Windows didn't let Sidekix send Ctrl+C to that app.".into());
         }
 
         // The copy lands within a few milliseconds when something is highlighted.

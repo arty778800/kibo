@@ -1,6 +1,6 @@
 // A hint for one control, from the designs.here "Tooltip and popover" design (free, used under
 // its licence): the hint shows on hover (after a short pause) and on keyboard focus, and never
-// takes the pointer. Adapted for Kibo: the hint opens below the control (the header is at the top
+// takes the pointer. Adapted for Sidekix: the hint opens below the control (the header is at the top
 // of the panel), `align="end"` keeps it inside the panel for the control at the right edge, and
 // the wrapper springs on hover and press.
 

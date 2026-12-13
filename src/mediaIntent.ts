@@ -1,4 +1,4 @@
-// Plain media commands typed or spoken to Kibo. These never go to Grok: a short phrase
+// Plain media commands typed or spoken to Sidekix. These never go to Grok: a short phrase
 // that is only a media command is handled on the PC, and everything else goes on as usual.
 
 export type MediaIntent = "pause" | "play" | "next" | "previous" | "whats-playing";

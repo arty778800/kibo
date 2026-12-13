@@ -1,4 +1,4 @@
-// v0.8.23: Grok asks before reading outside the allowed places, writing outside Kibo's workspace,
+// v0.8.23: Grok asks before reading outside the allowed places, writing outside Sidekix's workspace,
 // or overwriting a file. The card sits above the document tray until the user answers.
 import type { PermissionAsk } from "./api";
 

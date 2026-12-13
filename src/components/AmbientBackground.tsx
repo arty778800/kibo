@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 /** "drops" is the dark navy Drift look (default); "egg" is the brighter Halo look. Names kept for saved settings. */
 export type AmbientShape = "drops" | "egg";
 
-// Kibo's own ambient dark-glass background (v0.8.33), behind the chat and settings in the panel.
+// Sidekix's own ambient dark-glass background (v0.8.33), behind the chat and settings in the panel.
 // Pure CSS: three softly blurred light orbs drift slowly under a dark glass with a faint moving
 // refraction sheen. Only `transform` and `opacity` animate, so the compositor does the work and
 // the main thread stays idle; the animation is paused while the panel is closed or hidden, and

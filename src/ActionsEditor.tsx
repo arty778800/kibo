@@ -1,4 +1,4 @@
-// Settings > Actions & Shortcuts (v0.8.20). One list of everything Kibo can do, from the action
+// Settings > Actions & Shortcuts (v0.8.20). One list of everything Sidekix can do, from the action
 // registry (src/actions.json via src/abilities.ts). Each row shows the action, its shortcut, and an
 // on/off switch: for the quick buttons or the dropdown, or for the feature itself on rows that are
 // settings (Right Shift talk, circle to ask...). A search box filters the list; rows are grouped by category.
@@ -13,7 +13,7 @@
 //  - A key that another row already uses, or one that would stop working normally, only shows a warning.
 //  - Every row has a reset arrow (back to the default) and a clear button (no shortcut).
 //  - If Windows will not register a chord, the row says so and why; every record, key, save and
-//    registration result is also written to ptt.log in Kibo's data folder.
+//    registration result is also written to ptt.log in Sidekix's data folder.
 //  - While a row records, Rust pauses every global shortcut and the keyboard hook (v0.8.13), so pressing
 //    a combination that is already bound is captured here instead of running it.
 //  - Right Shift as the talk key (and any other bare modifier) goes through the keyboard hook in Rust.
@@ -63,7 +63,7 @@ function warningFor(chord: string): string {
       : `${chord} fires when you tap it on its own, with no other key in between.`;
   }
   if (!/\+/.test(chord) && !/^F\d+$/.test(chord)) {
-    return `${prettyChord(chord)} on its own is a global shortcut now, so it stops doing its normal job in other apps while Kibo runs.`;
+    return `${prettyChord(chord)} on its own is a global shortcut now, so it stops doing its normal job in other apps while Sidekix runs.`;
   }
   return "";
 }

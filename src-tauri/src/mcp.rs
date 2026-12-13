@@ -1,10 +1,10 @@
-//! v0.8.26: MCP connectors. Kibo is an MCP client: the user adds servers in Settings > Connectors and
-//! their tools are offered to Grok next to Kibo's own tools.
+//! v0.8.26: MCP connectors. Sidekix is an MCP client: the user adds servers in Settings > Connectors and
+//! their tools are offered to Grok next to Sidekix's own tools.
 //!
 //! - Two transports: stdio (a local command, spawned with no console window, in a job object so
-//!   it dies with Kibo) and Streamable HTTP (a URL plus optional headers). OAuth is not supported
+//!   it dies with Sidekix) and Streamable HTTP (a URL plus optional headers). OAuth is not supported
 //!   yet; a server that asks for it shows "needs OAuth".
-//! - Servers live in `mcp_servers.json` in Kibo's config folder. Secret values (env values and
+//! - Servers live in `mcp_servers.json` in Sidekix's config folder. Secret values (env values and
 //!   headers marked secret, or named like a token, key, secret or password) go to Windows
 //!   Credential Manager; the file only says "secret". Values are never logged or sent to the page.
 //! - Enabled servers connect at startup; a dropped or crashed server reconnects on the next use.
@@ -26,11 +26,13 @@ use rmcp::service::{RunningService, ServiceError};
 use rmcp::{Peer, RoleClient, ServiceExt};
 
 const FILE: &str = "mcp_servers.json";
-/// Most connector tools offered to Grok in one request (on top of Kibo's own).
+/// Most connector tools offered to Grok in one request (on top of Sidekix's own).
 pub const MAX_TOOLS: usize = 64;
 /// xAI function names: letters, digits, `_` and `-`, at most 64 characters.
 const NAME_MAX: usize = 64;
-const KEYRING_SERVICE: &str = "Kibo MCP";
+const KEYRING_SERVICE: &str = "Sidekix MCP";
+/// Credential Manager service used for connector secrets before the rename to Sidekix.
+const LEGACY_KEYRING_SERVICE: &str = "Kibo MCP";
 const CONNECT_STDIO: Duration = Duration::from_secs(90);
 const CONNECT_HTTP: Duration = Duration::from_secs(30);
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -160,7 +162,7 @@ const PLAYWRIGHT_CONFIG_JSON: &str = r#"{
 }
 "#;
 
-/// Write (or refresh) the Playwright MCP config next to Kibo's settings. Returns its path.
+/// Write (or refresh) the Playwright MCP config next to Sidekix's settings. Returns its path.
 fn playwright_config(dir: &Path) -> PathBuf {
     let path = dir.join(PLAYWRIGHT_CONFIG);
     if std::fs::read_to_string(&path).map(|t| t != PLAYWRIGHT_CONFIG_JSON).unwrap_or(true) {
@@ -287,7 +289,13 @@ fn secret_user(id: &str, kind: &str, key: &str) -> String {
 }
 
 fn secret_get(id: &str, kind: &str, key: &str) -> Option<String> {
-    keyring::Entry::new(KEYRING_SERVICE, &secret_user(id, kind, key)).ok()?.get_password().ok()
+    if let Some(value) = keyring::Entry::new(KEYRING_SERVICE, &secret_user(id, kind, key)).ok().and_then(|e| e.get_password().ok()) {
+        return Some(value);
+    }
+    // Carry over a secret saved by an earlier install under the old name.
+    let old = keyring::Entry::new(LEGACY_KEYRING_SERVICE, &secret_user(id, kind, key)).ok()?.get_password().ok()?;
+    let _ = secret_set(id, kind, key, &old);
+    Some(old)
 }
 
 fn secret_set(id: &str, kind: &str, key: &str, value: &str) -> Result<(), String> {
@@ -789,7 +797,7 @@ pub async fn connect(server: &Server) {
 fn failure(err: String) -> Status {
     let lower = err.to_ascii_lowercase();
     if lower.contains("authrequired") || lower.contains("401") || lower.contains("unauthorized") || lower.contains("www-authenticate") || lower.contains("oauth") {
-        Status { state: "needs_oauth", error: "This server needs OAuth sign-in, which Kibo doesn't support yet (coming later). If it takes an API key, add it as an Authorization header instead.".into(), info: String::new() }
+        Status { state: "needs_oauth", error: "This server needs OAuth sign-in, which Sidekix doesn't support yet (coming later). If it takes an API key, add it as an Authorization header instead.".into(), info: String::new() }
     } else {
         Status { state: "error", error: err, info: String::new() }
     }
@@ -819,14 +827,14 @@ fn missing_command(command: &str) -> String {
     let base = command.rsplit(['\\', '/']).next().unwrap_or(command).to_ascii_lowercase();
     let base = base.trim_end_matches(".cmd").trim_end_matches(".exe");
     if matches!(base, "npx" | "node" | "npm") {
-        format!("Node.js isn't installed (Kibo can't find \"{base}\"), and this connector needs it. Install the LTS version from https://nodejs.org, restart Kibo, and it will connect. Until then Grok can still open pages with open_url.")
+        format!("Node.js isn't installed (Sidekix can't find \"{base}\"), and this connector needs it. Install the LTS version from https://nodejs.org, restart Sidekix, and it will connect. Until then Grok can still open pages with open_url.")
     } else {
         format!("Can't find \"{command}\". Is it installed and on PATH?")
     }
 }
 
 async fn open(server: &Server, env: &[(String, String)], headers: &[(String, String)]) -> Result<(Live, String), String> {
-    // reqwest 0.13 (inside rmcp) needs a process-wide TLS provider; Kibo uses ring everywhere.
+    // reqwest 0.13 (inside rmcp) needs a process-wide TLS provider; Sidekix uses ring everywhere.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let stderr_lines = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -842,7 +850,7 @@ async fn open(server: &Server, env: &[(String, String)], headers: &[(String, Str
             let mut wrap = CommandWrap::from(command);
             #[cfg(windows)]
             {
-                // No console window, and in a job object so the server dies with Kibo.
+                // No console window, and in a job object so the server dies with Sidekix.
                 wrap.wrap(process_wrap::tokio::CreationFlags(0x0800_0000));
                 wrap.wrap(process_wrap::tokio::JobObject);
             }

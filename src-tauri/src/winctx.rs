@@ -1,7 +1,7 @@
 //! "Analyze this window": which window the user was using, and a picture of it.
 //!
 //! A WinEvent hook (EVENT_SYSTEM_FOREGROUND) remembers the last foreground window that is not
-//! one of Kibo's own. It is event-driven: Windows calls us when the foreground changes, nothing
+//! one of Sidekix's own. It is event-driven: Windows calls us when the foreground changes, nothing
 //! polls. Nothing is captured until the user asks: the hotkey, the chat button, the right-click
 //! menu, or a phrase like "analyze this window". The picture stays in memory, is sent to xAI
 //! with the chat turn, and is never written to disk.
@@ -128,7 +128,7 @@ mod imp {
     };
     use windows::core::PWSTR;
 
-    /// Last foreground window that isn't Kibo's. 0 means none yet.
+    /// Last foreground window that isn't Sidekix's. 0 means none yet.
     static LAST: AtomicIsize = AtomicIsize::new(0);
     const PW_RENDERFULLCONTENT: u32 = 2;
 
@@ -188,7 +188,7 @@ mod imp {
                 WINEVENT_OUTOFCONTEXT,
             );
             if hook.0.is_null() {
-                eprintln!("Kibo: foreground hook failed.");
+                eprintln!("Sidekix: foreground hook failed.");
                 return;
             }
             // "Offer help": a new dialog box anywhere. Event-driven, like the foreground hook.
@@ -203,7 +203,7 @@ mod imp {
         (raw != 0).then_some(raw)
     }
 
-    /// The window in front right now (the hotkey case); Kibo itself falls back to the last one.
+    /// The window in front right now (the hotkey case); Sidekix itself falls back to the last one.
     pub fn current_target() -> Option<isize> {
         let window = unsafe { GetForegroundWindow() };
         if window.0.is_null() || is_ours(window) || is_shell(window) {

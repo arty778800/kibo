@@ -326,7 +326,7 @@ light("key", (-2.6, -3.2, 3.6), 520, 3.0, (1.0, 0.97, 0.93))
 light("fill", (3.2, -2.4, 1.4), 160, 4.0, (0.9, 0.95, 1.0))
 light("rim", (1.0, 3.5, 3.2), 260, 2.5)
 
-# camera: Kibo's own (28 degree fov, slightly above, looking at the frame centre)
+# camera: Sidekix's own (28 degree fov, slightly above, looking at the frame centre)
 tn = math.tan(math.radians(14))
 go = max(1.86 * math.sqrt(fr["area"] / math.pi), (fr["side"] + 0.22) * 1.12) / tn
 cam_d = bpy.data.cameras.new("cam")

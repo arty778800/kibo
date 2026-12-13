@@ -1,4 +1,4 @@
-// A fluffy companion drawn by Kibo's own WebGL2 shell-texture fur renderer (src/characters/fur, v0.8.32),
+// A fluffy companion drawn by Sidekix's own WebGL2 shell-texture fur renderer (src/characters/fur, v0.8.32),
 // at full quality (56 shells) into a square canvas whose body bottom rests on the foot line.
 //
 // What the renderer offers:
@@ -8,7 +8,7 @@
 //   gestures  wave, hop, spin, poke                     (one-shots)
 //   glow      a soft pulsing rim light: cool while listening, warm while talking (`glow(kind)`)
 //   always on blinking, breathing, looking around, following the pointer, parting the fur under it
-// Kibo's states are built from those:
+// Sidekix's states are built from those:
 //   startup     the drop-in the character does on creation, then a wave
 //   idle        breathing, blinking and looking around; now and then a hop, wave, spin, poke, happy or sleepy
 //   listening   "surprised" held at its plateau (eyes wide, ears up, fur fluffed, mouth a small o) + cool rim glow
@@ -66,7 +66,7 @@ const VARIETY_POOL: FluffyPlay[] = ["wave", "wave", "wave", "hop", "hop", "hop",
 /** Hover waves at most this often. */
 const HOVER_WAVE_MS = 14_000;
 
-/** Parts of a mood that loop while Kibo is listening or talking: [from, to] seconds into the mood. */
+/** Parts of a mood that loop while Sidekix is listening or talking: [from, to] seconds into the mood. */
 const HOLD: Record<string, [number, number]> = { surprised: [0.9, 1.5], happy: [0.6, 2.4] };
 
 /** Thinking this long before the fur-ball morph starts, so quick replies don't flicker. */
@@ -81,7 +81,7 @@ let activeBall: ((on: boolean) => void) | null = null;
 let onWriting: (() => void) | null = null;
 let writing = false;
 
-/** Kibo's answer text has started (true) or a tool step began / the turn ended (false). */
+/** Sidekix's answer text has started (true) or a tool step began / the turn ended (false). */
 export function fluffyWriting(on: boolean) {
   if (writing === on) return;
   writing = on;
@@ -214,7 +214,7 @@ export function FluffyFigure({
       stopHold();
       f.debug.state.mood = null;
     };
-    /** Loop part of a mood, so it can last as long as Kibo is listening or talking. */
+    /** Loop part of a mood, so it can last as long as Sidekix is listening or talking. */
     const hold = (mood: string) => {
       stopHold();
       const part = HOLD[mood];
@@ -261,7 +261,7 @@ export function FluffyFigure({
       if (current === "thinking" && !failed) startGaze();
       wake(current === "idle" || resting(current) ? 2600 : 0);
     };
-    /** Ball while Kibo thinks or runs a tool, once that has lasted BALL_AFTER_MS. */
+    /** Ball while Sidekix thinks or runs a tool, once that has lasted BALL_AFTER_MS. */
     const syncBall = () => {
       if (ballPreview) return;
       const want = running && current === "thinking" && !failed && !writing;
@@ -500,7 +500,7 @@ export function FluffyFigure({
     };
   }, [character.id, size]);
 
-  // Follow Kibo's state.
+  // Follow Sidekix's state.
   useEffect(() => {
     api.current?.apply(state, error);
   }, [state, error]);

@@ -48,7 +48,7 @@ const MEDIA_ACTION: Record<MediaIntent, ActionHit> = {
   "whats-playing": { id: "whats-playing" },
 };
 
-/** "Open ___": only a short name, and never one of Kibo's own words. */
+/** "Open ___": only a short name, and never one of Sidekix's own words. */
 function looksLikeAnApp(name: string): boolean {
   const words = name.split(" ").filter(Boolean);
   if (words.length === 0 || words.length > 4) return false;

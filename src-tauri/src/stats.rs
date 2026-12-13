@@ -91,7 +91,7 @@ pub fn start(app: AppHandle) {
                 announced_hot = true;
                 crate::notify(
                     &app,
-                    "Kibo",
+                    "Sidekix",
                     &format!(
                         "PC is working hard. CPU {:.0}%, RAM {:.0}%.",
                         status.cpu, status.ram

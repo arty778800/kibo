@@ -143,7 +143,7 @@ export function PermissionsTab() {
           <button
             type="button"
             onClick={() =>
-              void chooseFolder("Choose Kibo's workspace folder").then((folder) => {
+              void chooseFolder("Choose Sidekix's workspace folder").then((folder) => {
                 if (folder) void call("permissions_set_workspace", { folder });
               })
             }
@@ -298,7 +298,7 @@ export function PermissionsTab() {
       {error && (
         <p className="error" role="alert">{error}</p>
       )}
-      <p className="set-hint perm-footer">Kibo has no delete tool: Grok can't delete files or folders.</p>
+      <p className="set-hint perm-footer">Sidekix has no delete tool: Grok can't delete files or folders.</p>
     </div>
   );
 }

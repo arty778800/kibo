@@ -548,7 +548,7 @@ fn install(app: tauri::AppHandle) -> Result<(), String> {
         }
     });
     // Safety net, every 50ms: Windows can skip a hook event when another
-    // program's hook is slow. Without this a missed key-up leaves Kibo thinking
+    // program's hook is slow. Without this a missed key-up leaves Sidekix thinking
     // Right Shift is held (every later key looks like "another key" and the
     // next press is ignored), and a missed key-down means no listening at all.
     // Two checks in a row must agree before it acts, so a normal press or

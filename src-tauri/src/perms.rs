@@ -1,7 +1,7 @@
 //! v0.8.24: Settings > Permissions. Where the workspace is, the always-allowed folders, the
 //! rules for reading, writing and replacing outside them, which tools Grok is offered, and the
 //! recent activity log. Stored in `permissions.json` (settings) and `tool_activity.json` (log)
-//! in Kibo's settings folder. The v0.8.23 `allowed_folders.json` list is moved into
+//! in Sidekix's settings folder. The v0.8.23 `allowed_folders.json` list is moved into
 //! `permissions.json` the first time it is read.
 
 use std::path::{Path, PathBuf};
@@ -44,7 +44,7 @@ pub enum ReplaceRule {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Permissions {
-    /// Chosen workspace folder; None = `Documents\Kibo`.
+    /// Chosen workspace folder; None = `Documents\Sidekix`.
     pub workspace: Option<String>,
     pub allowed_folders: Vec<String>,
     pub read_outside: ReadRule,
@@ -183,7 +183,7 @@ pub struct PermissionsView {
 }
 
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_config_dir().map_err(|err| format!("Could not find Kibo's settings folder: {err}"))
+    app.path().app_config_dir().map_err(|err| format!("Could not find Sidekix's settings folder: {err}"))
 }
 
 fn view(app: &AppHandle) -> Result<PermissionsView, String> {
@@ -273,7 +273,7 @@ pub fn permissions_set_tool(app: AppHandle, name: String, enabled: bool) -> Resu
     view(&app)
 }
 
-/// `folder` None: back to `Documents\Kibo`.
+/// `folder` None: back to `Documents\Sidekix`.
 #[tauri::command]
 pub fn permissions_set_workspace(app: AppHandle, folder: Option<String>) -> Result<PermissionsView, String> {
     let dir = config_dir(&app)?;

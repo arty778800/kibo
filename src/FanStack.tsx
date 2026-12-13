@@ -1,4 +1,4 @@
-// Kibo's document tray stack (rewritten from scratch in v0.8.35; Kibo's own code).
+// Sidekix's document tray stack (rewritten from scratch in v0.8.35; Sidekix's own code).
 //
 // Each stack (Context or Output) rests as a small handle: a mini card with a count badge plus the
 // stack's label and newest file. Hovering it, focusing it from the keyboard, or clicking it to pin
@@ -6,7 +6,7 @@
 // card sits in the middle and in front, the next two lean out to the left and right, and the card
 // under the pointer (or holding keyboard focus) rises and comes to the very front.
 //
-// Motion is driven by Kibo's closed-form springs in ./fanSpring: one for the spread, one for the
+// Motion is driven by Sidekix's closed-form springs in ./fanSpring: one for the spread, one for the
 // overall size, and a lift and a scale for each card. Transforms are written straight to the DOM,
 // and the animation frames stop as soon as every spring is at rest.
 

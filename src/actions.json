@@ -243,7 +243,7 @@
   },
   {
     "id": "autohide-fullscreen",
-    "label": "Hide Kibo for full-screen apps",
+    "label": "Hide Sidekix for full-screen apps",
     "icon": "FullScreenIcon",
     "category": "PC",
     "gesture": "Automatic",
@@ -253,7 +253,7 @@
   },
   {
     "id": "toggle",
-    "label": "Show / hide Kibo",
+    "label": "Show / hide Sidekix",
     "icon": "ViewIcon",
     "category": "Companion",
     "hotkey": "Ctrl+Alt+O",
@@ -357,7 +357,7 @@
   },
   {
     "id": "quit",
-    "label": "Quit Kibo",
+    "label": "Quit Sidekix",
     "icon": "ArrowTurnBackwardIcon",
     "category": "App",
     "listed": false,

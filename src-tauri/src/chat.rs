@@ -224,7 +224,7 @@ fn message_json(role: &str, text: &str, image: Option<&str>) -> Value {
 pub(crate) fn transport_error(err: &reqwest::Error) -> String {
     // The debug line goes to the terminal running `npm run tauri dev`.
     // reqwest does not include the API key in that message.
-    eprintln!("Kibo: xAI request failed: {err}");
+    eprintln!("Sidekix: xAI request failed: {err}");
     if err.is_timeout() {
         "xAI took too long to answer. Try again.".into()
     } else {
@@ -313,7 +313,7 @@ async fn stream_reply(
     let response = client
         .post(CHAT_URL)
         .bearer_auth(&settings.api_key)
-        .header("user-agent", "Kibo/0.9.0")
+        .header("user-agent", "Sidekix/0.9.0")
         .json(&body)
         .send()
         .await

@@ -1,4 +1,4 @@
-// What the document tray's buttons do. Output cards are real files in Kibo's documents folder
+// What the document tray's buttons do. Output cards are real files in Sidekix's documents folder
 // (written by files.rs), so Open, Copy, Save to folder and Reveal all work on that file.
 
 import { invoke } from "@tauri-apps/api/core";

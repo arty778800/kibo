@@ -1,8 +1,8 @@
-//! v0.8.27: what Kibo writes to its own log files must not carry personal paths.
+//! v0.8.27: what Sidekix writes to its own log files must not carry personal paths.
 //!
 //! - `scrub_paths` turns any absolute Windows path in a line of text into just its file name, so
 //!   `ptt.log` and `crash.log` say "read_file notes.txt" and never "C:\Users\<name>\...".
-//! - `install_panic_hook` writes `crash.log` (next to settings.json) when Kibo panics.
+//! - `install_panic_hook` writes `crash.log` (next to settings.json) when Sidekix panics.
 
 use std::path::PathBuf;
 
@@ -61,12 +61,45 @@ pub fn scrub_paths(text: &str) -> String {
     out
 }
 
-/// Where Kibo keeps settings.json, before Tauri is up (a panic can come early).
+/// Where Sidekix keeps settings.json, before Tauri is up (a panic can come early).
 fn config_dir() -> Option<PathBuf> {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("com.kibo.app"))
+    Some(base.join("com.sidekix.app"))
 }
 
+/// Copies settings, chats and logs from the folder used before the rename into the new one,
+/// once, when the new folder does not exist yet. The old folder is left as is.
+pub fn migrate_legacy_config_dir() {
+    let Some(base) = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))) else { return };
+    let new = base.join("com.sidekix.app");
+    let old = base.join(LEGACY_CONFIG_DIR);
+    if new.exists() || !old.is_dir() {
+        return;
+    }
+    let tmp = base.join("com.sidekix.app.migrating");
+    let _ = std::fs::remove_dir_all(&tmp);
+    if copy_dir(&old, &tmp).is_ok() {
+        let _ = std::fs::rename(&tmp, &new);
+    } else {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+const LEGACY_CONFIG_DIR: &str = "com.kibo.app";
 const CRASH_CAP: u64 = 100_000;
 
 fn write_crash(dir: &std::path::Path, text: &str) {
@@ -82,7 +115,7 @@ fn write_crash(dir: &std::path::Path, text: &str) {
 }
 
 pub fn crash_line(version: &str, millis: u128, thread: &str, location: &str, message: &str) -> String {
-    scrub_paths(&format!("{millis} Kibo {version} crashed in thread {thread} at {location}: {message}"))
+    scrub_paths(&format!("{millis} Sidekix {version} crashed in thread {thread} at {location}: {message}"))
 }
 
 /// A panic is written to crash.log (version, time, thread, where and why; paths cut to file
@@ -112,10 +145,10 @@ mod tests {
 
     #[test]
     fn paths_become_file_names() {
-        assert_eq!(scrub_paths(r"tool: read_file C:\Users\someone\Documents\Kibo\notes.txt -> ok"), "tool: read_file notes.txt -> ok");
+        assert_eq!(scrub_paths(r"tool: read_file C:\Users\someone\Documents\Sidekix\notes.txt -> ok"), "tool: read_file notes.txt -> ok");
         assert_eq!(scrub_paths(r"tool: read_file C:\Users\someone\My Docs\lease agreement.pdf -> error: not found"), "tool: read_file lease agreement.pdf -> error: not found");
-        assert_eq!(scrub_paths(r"denied: The user did not allow Kibo to read D:\private\tax returns\2025.pdf. Don't try again"), "denied: The user did not allow Kibo to read 2025.pdf. Don't try again");
-        assert_eq!(scrub_paths(r"workspace is C:\Users\someone\Documents\Kibo"), "workspace is Kibo");
+        assert_eq!(scrub_paths(r"denied: The user did not allow Sidekix to read D:\private\tax returns\2025.pdf. Don't try again"), "denied: The user did not allow Sidekix to read 2025.pdf. Don't try again");
+        assert_eq!(scrub_paths(r"workspace is C:\Users\someone\Documents\Sidekix"), "workspace is Sidekix");
         assert_eq!(scrub_paths("opened c:/Users/someone/a.txt (ok)"), "opened a.txt (ok)");
         assert_eq!(scrub_paths(r"share \\server\files\q3\plan.xlsx done"), "share plan.xlsx done");
         assert_eq!(scrub_paths(r"drive C:\ only"), "drive <path> only");
@@ -130,7 +163,7 @@ mod tests {
         let line = crash_line("0.8.27", 1, "main", r"C:\Users\someone\.cargo\registry\src\x\lib.rs:10", r"failed to open C:\Users\someone\AppData\settings.json: gone");
         assert!(!line.contains("Users") && !line.contains("someone"));
         assert!(line.contains("lib.rs:10") && line.contains("settings.json"));
-        assert!(line.starts_with("1 Kibo 0.8.27 crashed in thread main"));
+        assert!(line.starts_with("1 Sidekix 0.8.27 crashed in thread main"));
     }
 
     #[test]

@@ -10,7 +10,7 @@ export interface TrayItem {
   name: string;
   /** Bytes. */
   size: number;
-  /** Output only: the saved file in Kibo's documents folder. */
+  /** Output only: the saved file in Sidekix's documents folder. */
   path?: string;
   /** A few lines to preview. Kept with the chat. */
   text?: string;

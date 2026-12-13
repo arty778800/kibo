@@ -135,7 +135,7 @@ export default function App() {
   const [speaking, setSpeaking] = useState(false);
   const [errorFlash, setErrorFlash] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** v0.8.22: files are being dragged over Kibo: the chat panel shows "Drop to add to chat". */
+  /** v0.8.22: files are being dragged over Sidekix: the chat panel shows "Drop to add to chat". */
   const [dropActive, setDropActive] = useState(false);
   const [notice, setNotice] = useState("");
   const [away, setAway] = useState(false);
@@ -167,7 +167,7 @@ export default function App() {
   const [media, setMedia] = useState<{ info: MediaInfo | null; stamp: number }>({ info: null, stamp: 0 });
   const [launchFace, setLaunchFace] = useState(false);
   const [showEyes, setShowEyes] = useState(false);
-  // v0.8.11: ambient background in the chat panel (Kibo's own dark-glass orbs since v0.8.33).
+  // v0.8.11: ambient background in the chat panel (Sidekix's own dark-glass orbs since v0.8.33).
   const [glassBackground, setGlassBackground] = useState(true);
   const [glassShape, setGlassShape] = useState<"drops" | "egg">("drops");
   const [skin, setSkin] = useState(DEFAULT_CHARACTER);
@@ -334,7 +334,7 @@ export default function App() {
     }
   }
 
-  /** Read out the PC numbers Kibo already has. */
+  /** Read out the PC numbers Sidekix already has. */
   async function sayStats(said?: string) {
     const now = statsRef.current;
     let reply = "I don't have PC readings yet. Give it a few seconds and try again.";
@@ -442,7 +442,7 @@ export default function App() {
     toast("Context cleared");
   }
 
-  /** Write a document into Kibo's documents folder and add its card to the Output tray. */
+  /** Write a document into Sidekix's documents folder and add its card to the Output tray. */
   async function saveOutput(kind: "code" | "markdown", name: string, content: string) {
     const tabId = activeTabRef.current;
     try {
@@ -782,7 +782,7 @@ export default function App() {
   }
 
   /** "Analyze this window" from the chat, the menu, a phrase or the help bubble: the given
-   * window, or else the last one that isn't Kibo. Rust outlines it for a moment first. */
+   * window, or else the last one that isn't Sidekix. Rust outlines it for a moment first. */
   async function analyzeLast(question: string | null, said?: string, hwnd?: number) {
     if (busyRef.current) return;
     setError(null);
@@ -831,7 +831,7 @@ export default function App() {
     await sendRef.current(`${textPrompt(action)}\n\n${text}`, null, undefined, { noResearch: true });
   }
 
-  /** From the palette or the menu Kibo itself is in front: use what is highlighted here, else the clipboard. */
+  /** From the palette or the menu Sidekix itself is in front: use what is highlighted here, else the clipboard. */
   async function actOnSelection(chosen?: PickAction) {
     let text: string | null = null;
     try {
@@ -890,7 +890,7 @@ export default function App() {
     await sendRef.current(typed || AREA_PROMPT, shot.dataUrl, { apiContent, shotTitle: "Screen area", ctxId: item.id });
   }
 
-  /** A one-line answer from Kibo itself, no Grok call. */
+  /** A one-line answer from Sidekix itself, no Grok call. */
   async function sayLocally(said: string, reply: string) {
     if (modeRef.current !== "chat") await show("chat");
     messagesRef.current = [
@@ -939,7 +939,7 @@ export default function App() {
         return;
       }
       setTray(id, { ...current, outputs: [] });
-      toast("Output tray cleared. The files stay in Kibo's documents folder.");
+      toast("Output tray cleared. The files stay in Sidekix's documents folder.");
     },
     snip: () => void requestSnip(),
     analyze: (arg, said) => void analyzeLast(arg ?? null, said),
@@ -1259,7 +1259,7 @@ export default function App() {
         setPermAsks((list) => list.filter((ask) => ask.key !== event.payload.key));
       }),
     );
-    // Another local app is asking Grok through Kibo's brain API.
+    // Another local app is asking Grok through Sidekix's brain API.
     track(
       listen<{ requestId: number; id: string; label: string }>("brain-step", (event) => {
         if (busyRef.current) return;
@@ -1277,7 +1277,7 @@ export default function App() {
       }),
     );
     // Drops from Explorer. Tauri's own event comes from the drop targets wry registered; v0.8.22's
-    // "orb-file-drop" comes from the ones Kibo adds to the WebView2 windows that had none (dropfix.rs).
+    // "orb-file-drop" comes from the ones Sidekix adds to the WebView2 windows that had none (dropfix.rs).
     // A drop reaches exactly one target, so nothing is handled twice.
     const onDropEvent = (source: string, kind: string, paths: string[]) => {
       if (kind === "enter" || kind === "over") {
@@ -1374,7 +1374,7 @@ export default function App() {
           ? "thinking"
           : "idle";
 
-  // v0.8.18: the panel's border follows what Kibo is doing.
+  // v0.8.18: the panel's border follows what Sidekix is doing.
   const borderState: "idle" | "listening" | "thinking" | "speaking" = listening
     ? "listening"
     : speaking || streaming

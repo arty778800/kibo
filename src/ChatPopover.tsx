@@ -58,12 +58,12 @@ interface ChatPopoverProps {
   talkHint?: string;
   /** v0.8.25: the thread has messages (or Settings is open): the background backs off so text stays readable. */
   calm?: boolean;
-  /** v0.8.18: what the border does: calm at idle, quicker and brighter when Kibo is busy. */
+  /** v0.8.18: what the border does: calm at idle, quicker and brighter when Sidekix is busy. */
   borderState?: BorderState;
   /** Ambient dark-glass background (default on). Off brings back Grain glow. */
   glassBackground?: boolean;
   glassShape?: AmbientShape;
-  /** v0.8.22: files are being dragged over Kibo. */
+  /** v0.8.22: files are being dragged over Sidekix. */
   dropActive?: boolean;
   children: ReactNode;
 }
@@ -339,7 +339,7 @@ export function ChatPopover({
         }}
       >
         <GlassDialogContent className="orb-ui w-[380px] max-h-[600px] overflow-y-auto rounded-[22px] p-4 text-white!">
-          <GlassDialogTitle>Welcome to Kibo</GlassDialogTitle>
+          <GlassDialogTitle>Welcome to Sidekix</GlassDialogTitle>
           <GlassDialogDescription>Two quick steps and Grok is on your desktop.</GlassDialogDescription>
           {wizard}
         </GlassDialogContent>

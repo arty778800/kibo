@@ -62,12 +62,12 @@ pub async fn transcribe(app: tauri::AppHandle, audio_base64: String, mime: Strin
     let response = client()?
         .post(STT_URL)
         .bearer_auth(&settings.api_key)
-        .header("user-agent", "Kibo/0.9.0")
+        .header("user-agent", "Sidekix/0.9.0")
         .multipart(form)
         .send()
         .await
         .map_err(|err| {
-            eprintln!("Kibo: speech-to-text failed: {err}");
+            eprintln!("Sidekix: speech-to-text failed: {err}");
             "Couldn't reach xAI speech-to-text. Check your connection.".to_string()
         })?;
     let status = response.status();
@@ -76,7 +76,7 @@ pub async fn transcribe(app: tauri::AppHandle, audio_base64: String, mime: Strin
         return Err(crate::chat::friendly_http_error(status.as_u16(), &body));
     }
     let value: serde_json::Value = serde_json::from_str(&body)
-        .map_err(|_| "xAI sent a transcript Kibo could not read.".to_string())?;
+        .map_err(|_| "xAI sent a transcript Sidekix could not read.".to_string())?;
     let text = value
         .get("text")
         .and_then(|v| v.as_str())
@@ -106,7 +106,7 @@ pub async fn speak(app: tauri::AppHandle, text: String) -> Result<String, String
     let response = client()?
         .post(TTS_URL)
         .bearer_auth(&settings.api_key)
-        .header("user-agent", "Kibo/0.9.0")
+        .header("user-agent", "Sidekix/0.9.0")
         .json(&serde_json::json!({
             "text": spoken,
             "voice_id": settings.voice_id,
@@ -115,7 +115,7 @@ pub async fn speak(app: tauri::AppHandle, text: String) -> Result<String, String
         .send()
         .await
         .map_err(|err| {
-            eprintln!("Kibo: text-to-speech failed: {err}");
+            eprintln!("Sidekix: text-to-speech failed: {err}");
             "Couldn't reach xAI text-to-speech.".to_string()
         })?;
     let status = response.status();

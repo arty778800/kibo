@@ -39,7 +39,7 @@ export function LaunchFace({ onDone }: { onDone: () => void }) {
 
   return (
     <div className={leaving ? "launch-face orb-plain is-leaving" : "launch-face orb-plain"} aria-hidden="true">
-      <UnlockFaceId status={status} size={72} label="Starting Kibo" />
+      <UnlockFaceId status={status} size={72} label="Starting Sidekix" />
     </div>
   );
 }

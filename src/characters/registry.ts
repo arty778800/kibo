@@ -34,7 +34,7 @@ export interface StateEntry {
   bright?: boolean;
   /** Still: aura breathes with the motion instead of the fixed CSS pulse. */
   auraBreathes?: boolean;
-  /** Avatar: the Avatar Lab state this Kibo state plays (default: the shared mapping in AvatarFigure). */
+  /** Avatar: the Avatar Lab state this Sidekix state plays (default: the shared mapping in AvatarFigure). */
   avatarState?: string;
 }
 
@@ -60,13 +60,13 @@ export interface Manifest {
   artBox?: { x: number; y: number; w: number; h: number };
   /** Lottie: drawn width of the art box in CSS px. The container is scaled, never the data. */
   artWidth?: number;
-  /** Flies across the screen while Kibo is busy, and hovers in place when idle. */
+  /** Flies across the screen while Sidekix is busy, and hovers in place when idle. */
   flyer?: boolean;
   /** Avatar: the `<name>.avatar.json` file in this folder, the drawn square in CSS px (footY is then
    *  the body's bottom edge as a 0..1 fraction of that square). */
   avatar?: string;
   avatarSize?: number;
-  /** Fluffy friends (Kibo's fur renderer, src/characters/fur): the character id in the renderer, the canvas square in CSS px, and
+  /** Fluffy friends (Sidekix's fur renderer, src/characters/fur): the character id in the renderer, the canvas square in CSS px, and
    *  footY = where the body's bottom edge sits in that square (0..1 from the top, measured per character). */
   fluffy?: string;
   fluffySize?: number;
@@ -117,7 +117,7 @@ function folderOf(path: string) {
 }
 
 /** v0.9.0: the companion picker order. Anything else follows by name. */
-const PICKER_ORDER = ["kibo", "grok-bot", "tama", "ditto", "droid"];
+const PICKER_ORDER = ["art", "grok-bot", "tama", "ditto", "droid"];
 
 export const CHARACTERS: Character[] = Object.entries(manifests)
   .filter(([, manifest]) => validManifest(manifest))
@@ -132,14 +132,14 @@ export const CHARACTERS: Character[] = Object.entries(manifests)
   })
   .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 
-/** Picker order: Kibo, Grok Bot, Tama, Ditto, Droid, then the rest by name. */
+/** Picker order: Art, Grok Bot, Tama, Ditto, Droid, then the rest by name. */
 function rank(c: Manifest) {
   const at = PICKER_ORDER.indexOf(c.id);
   return at >= 0 ? at : 100;
 }
 
-/** v0.9.0: Kibo, the flagship default companion. Saved companions that no longer exist fall back to it. */
-export const DEFAULT_CHARACTER = "kibo";
+/** v0.9.0: Art, the flagship default companion. Saved companions that no longer exist fall back to it. */
+export const DEFAULT_CHARACTER = "art";
 
 export function characterById(id: string | undefined): Character {
   return CHARACTERS.find((c) => c.id === id) ?? CHARACTERS.find((c) => c.id === DEFAULT_CHARACTER) ?? CHARACTERS[0];

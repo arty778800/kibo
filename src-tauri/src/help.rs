@@ -6,7 +6,7 @@
 //! Yes. Each app window gets at most one offer every two minutes.
 //!
 //! Repeated-click detection is not included: it needs a global mouse hook all the time, and
-//! Kibo only installs one while Ctrl+Shift are held (circle to snip).
+//! Sidekix only installs one while Ctrl+Shift are held (circle to snip).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,7 +70,7 @@ fn offer(hwnd: isize, owner: isize, title: String) {
     // Window work happens off the hook thread.
     tauri::async_runtime::spawn(async move {
         if let Err(err) = ensure(&app) {
-            eprintln!("Kibo: {err}");
+            eprintln!("Sidekix: {err}");
             return;
         }
         let _ = app.emit_to("offer", "offer-text", &offer);
@@ -82,7 +82,7 @@ fn ensure(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     WebviewWindowBuilder::new(app, "offer", WebviewUrl::default())
-        .title("Kibo help")
+        .title("Sidekix help")
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -143,7 +143,7 @@ pub fn install_dialog_hook() {
             WINEVENT_OUTOFCONTEXT,
         );
         if hook.0.is_null() {
-            eprintln!("Kibo: dialog hook failed.");
+            eprintln!("Sidekix: dialog hook failed.");
         }
     }
 }

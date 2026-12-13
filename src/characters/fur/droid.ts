@@ -1,7 +1,7 @@
 // Droid (droid) v2: A pearl-white desk bot with an obsidian glass visor, glowing cyan eyes, amber ear-cups and a hover ring.
-// Original Kibo companion. Style "bot": satin pearl ceramic shell, gunmetal collar/joints, anodized amber accents, recessed obsidian glass visor with cyan LED face; no fur shells.
+// Original Sidekix companion. Style "bot": satin pearl ceramic shell, gunmetal collar/joints, anodized amber accents, recessed obsidian glass visor with cyan LED face; no fur shells.
 // The panel seams, curved glass lens, bezel, ear-cup rings and hover ring are material/detail layers (see material.json);
-// this field is the silhouette Kibo meshes (head with a carved visor recess, collar, torso, antenna, pods, floating arms).
+// this field is the silhouette Sidekix meshes (head with a carved visor recess, collar, torso, antenna, pods, floating arms).
 import { ellipsoid as E, roundBox, smax, smin, tilted } from "./sdf";
 import type { CharacterDef } from "./characters";
 

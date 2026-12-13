@@ -1,4 +1,4 @@
-// Feelings and gestures for Kibo's companions: each is a function of time that returns pose values.
+// Feelings and gestures for Sidekix's companions: each is a function of time that returns pose values.
 import { smoothstep } from "./math";
 
 export interface Pose {

@@ -1,13 +1,13 @@
 //! v0.8.22: file drops from Explorer, repaired.
 //!
 //! Windows hands an OLE drag to the drop target registered on the window directly under the
-//! cursor, and a child window without one gets nothing (parents are not asked). Kibo's window is a
+//! cursor, and a child window without one gets nothing (parents are not asked). Sidekix's window is a
 //! stack of WebView2 child windows, and the one on top, `Chrome_RenderWidgetHostHWND` (where the
 //! page's mouse input goes), had no drop target: wry registers its targets once, while the webview
 //! is being built, and that window is created or replaced later. So Explorer showed the "no drop"
 //! cursor over the chat panel and no drop event ever reached the page.
 //!
-//! The fix runs on the window's own thread: every couple of seconds it walks Kibo's child windows
+//! The fix runs on the window's own thread: every couple of seconds it walks Sidekix's child windows
 //! and registers a drop target on each one that has none. Windows that already have one (wry's)
 //! are left alone, so a drop is reported once, either by wry's `tauri://drag-drop` or by the
 //! `orb-file-drop` event from here. Both end in the same page handler.
@@ -31,7 +31,7 @@ use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW, GetPropW};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-/// Drop targets Kibo registered itself, so they stay alive as long as the app.
+/// Drop targets Sidekix registered itself, so they stay alive as long as the app.
 static OURS: AtomicUsize = AtomicUsize::new(0);
 static ENTERS: AtomicUsize = AtomicUsize::new(0);
 
@@ -166,7 +166,7 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
     true.into()
 }
 
-/// Register Kibo's drop target on every child window of `top` that has none. Main thread only.
+/// Register Sidekix's drop target on every child window of `top` that has none. Main thread only.
 fn repair(top: HWND, verbose: bool) {
     let mut kids: Vec<HWND> = Vec::new();
     unsafe {

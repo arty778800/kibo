@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 // designs.here "Grain glow": WebGL fbm cloud + film grain. The shader is the designs.here original, unchanged.
-// Kibo changes (v0.8.3): fills the panel (inset 0) instead of a 720px centred section; runs only
+// Sidekix changes (v0.8.3): fills the panel (inset 0) instead of a 720px centred section; runs only
 // while `active` (panel open and visible) and the document is visible; about 30 fps; the accent
 // colour is read once and again on resize or theme change; devicePixelRatio 1; the GL context is
 // freed when it stops; solid #0d0c16 when WebGL is unavailable.

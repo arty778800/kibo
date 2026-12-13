@@ -1,7 +1,7 @@
 //! Grok with tools, via xAI's Responses API.
 //!
 //! `POST https://api.x.ai/v1/responses` with `web_search` and `x_search`
-//! (those run on xAI's servers) plus Kibo's own tools from `tools.rs` (files, apps, pages), run here.
+//! (those run on xAI's servers) plus Sidekix's own tools from `tools.rs` (files, apps, pages), run here.
 //! Streaming events are server-sent `data:` lines. Text arrives as
 //! `response.output_text.delta`. Search progress arrives as
 //! `response.web_search_call.*` and `response.x_search_call.*`.
@@ -126,12 +126,12 @@ pub fn instructions(settings: &Settings, research: bool, workspace: &str, contex
          write_file creates text files; list_dir lists a folder; search_files finds files by name and text. \
          Use them whenever a request involves files, instead of saying you can't. \
          To copy a file, read it and write the exact same content to the new path. \
-         Kibo asks the user before reading outside the allowed places, writing outside the workspace, or overwriting a file; \
+         Sidekix asks the user before reading outside the allowed places, writing outside the workspace, or overwriting a file; \
          if a tool says denied, accept it and say so briefly. \
          There is no delete tool. Never type passwords or run shell commands. \
-         After you open or write something, say a short confirmation such as \"Opening QuickBooks.\" or \"Saved hi copy.txt in your Kibo folder.\"",
+         After you open or write something, say a short confirmation such as \"Opening QuickBooks.\" or \"Saved hi copy.txt in your Sidekix folder.\"",
     );
-    text.push_str("\nKibo's workspace folder is ");
+    text.push_str("\nSidekix's workspace folder is ");
     text.push_str(workspace);
     text.push_str(". New files go there unless the user names another place; a relative path means inside it.");
     if !context.is_empty() {
@@ -199,7 +199,7 @@ fn connector_notes(offer: &crate::mcp::Offer) -> String {
     names.dedup();
     format!(
         "\nConnectors the user added (MCP servers): {}. Their tools are named server__tool; use them when they fit the request. \
-         Kibo may ask the user before running one; if a tool says denied, accept it and say so briefly.{}",
+         Sidekix may ask the user before running one; if a tool says denied, accept it and say so briefly.{}",
         names.join(", "),
         if offer.map.values().any(|t| t.server_id == crate::mcp::PLAYWRIGHT_ID) { BROWSER_NOTE } else { "" }
     )
@@ -209,7 +209,7 @@ fn connector_notes(offer: &crate::mcp::Offer) -> String {
 const BROWSER_NOTE: &str = "\nYou can browse the web. The Playwright browser tools (playwright__browser_*) drive a real Edge window \
     with a profile of its own, signed in to nothing. To look something up on a site, use browser_navigate, then \
     browser_snapshot (the page as text; prefer it to screenshots) and read it; use browser_click, browser_type and the \
-    other action tools only when the task needs them, and Kibo asks the user before each one. For a game on Steam, search \
+    other action tools only when the task needs them, and Sidekix asks the user before each one. For a game on Steam, search \
     store.steampowered.com or go straight to the app page, then read the price, reviews, release date and requirements \
     from the snapshot. When the user asks to open, pull up, go to or look at a website (\"pull up the Tesla website\"), \
     open it with browser_navigate in that same Playwright Edge window, never with open_url, and confirm briefly. \
@@ -422,7 +422,7 @@ async fn stream_once(
     let response = client
         .post(RESPONSES_URL)
         .bearer_auth(&settings.api_key)
-        .header("user-agent", "Kibo/0.9.0")
+        .header("user-agent", "Sidekix/0.9.0")
         .json(body)
         .send()
         .await
@@ -516,7 +516,7 @@ pub async fn test_api_key(key: String) -> Result<String, String> {
     let response = client
         .get("https://api.x.ai/v1/models")
         .bearer_auth(key)
-        .header("user-agent", "Kibo/0.9.0")
+        .header("user-agent", "Sidekix/0.9.0")
         .send()
         .await
         .map_err(|_| "Couldn't reach api.x.ai. Check the internet connection.".to_string())?;
@@ -568,7 +568,7 @@ mod tests {
     fn e2e_grok_copies_a_file_and_respects_denials() {
         use crate::tools::tests::{block, TestHost};
         let appdata = std::env::var("APPDATA").expect("APPDATA");
-        let settings = crate::settings::load_stored(&std::path::Path::new(&appdata).join("com.kibo.app").join("settings.json"))
+        let settings = crate::settings::load_stored(&std::path::Path::new(&appdata).join("com.sidekix.app").join("settings.json"))
             .expect("settings")
             .normalized();
         assert!(!settings.api_key.is_empty(), "no API key in settings");
@@ -576,7 +576,7 @@ mod tests {
 
         let host = TestHost::new("e2e");
         let source = host.base.join("outside").join("e2e test.txt");
-        let content = "Kibo e2e test\nLine two: 42 apples & 7 pears.\n\tTabbed line, unicode: caf\u{e9}\n";
+        let content = "Sidekix e2e test\nLine two: 42 apples & 7 pears.\n\tTabbed line, unicode: caf\u{e9}\n";
         std::fs::write(&source, content).unwrap();
         let context = vec![ContextFile { name: "e2e test.txt".into(), path: source.display().to_string(), size: content.len() as u64, kind: "text".into() }];
         block(ask(&host, &settings, history("Read e2e test.txt and write an identical copy named \"e2e test copy.txt\" in your workspace."), false, context)).expect("ask");
@@ -615,8 +615,8 @@ mod tests {
         assert_eq!(gate.finish(true), None);
         // No tool call: a short answer shows when the stream ends.
         let mut gate = TextGate::default();
-        assert_eq!(gate.push("Saved hi copy.txt in your Kibo folder."), None);
-        assert_eq!(gate.finish(false).as_deref(), Some("Saved hi copy.txt in your Kibo folder."));
+        assert_eq!(gate.push("Saved hi copy.txt in your Sidekix folder."), None);
+        assert_eq!(gate.finish(false).as_deref(), Some("Saved hi copy.txt in your Sidekix folder."));
         // A long answer starts streaming before the end, and nothing is repeated.
         let mut gate = TextGate::default();
         let long = "word ".repeat(80);

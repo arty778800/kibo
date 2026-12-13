@@ -1,4 +1,4 @@
-//! The small glass menu that asks "Explain, Summarize or Translate?" after Kibo captured
+//! The small glass menu that asks "Explain, Summarize or Translate?" after Sidekix captured
 //! highlighted text, a snip or a window.
 //!
 //! The companion window is only about 200 px wide, so a menu can't open inside it. This is a
@@ -36,7 +36,7 @@ fn ensure(app: &AppHandle) -> Result<WebviewWindow, String> {
         return Ok(window);
     }
     WebviewWindowBuilder::new(app, "pick", WebviewUrl::default())
-        .title("Kibo actions")
+        .title("Sidekix actions")
         .decorations(false)
         .transparent(true)
         .shadow(false)

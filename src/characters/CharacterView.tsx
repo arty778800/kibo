@@ -1,6 +1,6 @@
 // Draws a sprite or Lottie companion inside the 192 px orb window. Frames advance on a
 // low-rate timer (4 to 12 fps), never requestAnimationFrame, and every timer stops while the
-// window is hidden, Kibo is tucked away for a fullscreen app, or reduced motion is on.
+// window is hidden, Sidekix is tucked away for a fullscreen app, or reduced motion is on.
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AvatarFigure } from "./AvatarFigure";

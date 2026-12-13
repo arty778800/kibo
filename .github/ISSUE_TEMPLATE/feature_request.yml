@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an idea or improvement for Kibo.
+description: Suggest an idea or improvement for Sidekix.
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
@@ -12,7 +12,7 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: What would you like Kibo to do?
+      label: What would you like Sidekix to do?
     validations:
       required: true
   - type: textarea

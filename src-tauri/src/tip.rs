@@ -16,7 +16,7 @@ pub struct TipState {
     lines: Mutex<Option<Vec<String>>>,
 }
 
-/// Kibo center and body radius inside the 192 px orb window, in CSS px. Matches layout.rs.
+/// Sidekix center and body radius inside the 192 px orb window, in CSS px. Matches layout.rs.
 const ORB_CENTER: f64 = 96.0;
 const ORB_RADIUS: f64 = 66.0;
 const GAP: f64 = 4.0;
@@ -26,7 +26,7 @@ fn ensure(app: &AppHandle) -> Result<WebviewWindow, String> {
         return Ok(window);
     }
     let window = WebviewWindowBuilder::new(app, "tip", WebviewUrl::default())
-        .title("Kibo tip")
+        .title("Sidekix tip")
         .decorations(false)
         .transparent(true)
         .shadow(false)

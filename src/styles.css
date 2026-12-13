@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Kibo is a transparent window. Only the orb and rounded glass surfaces
+/* Sidekix is a transparent window. Only the orb and rounded glass surfaces
    paint pixels. Animations use transform and opacity so they stay cheap
    while a game runs. They turn off while the chat is open, and they
    never start if the system asks for reduced motion.
@@ -864,7 +864,7 @@ button.danger:hover:not(:disabled) {
 }
 
 /* Key check in the setup dialog. The face is SmoothUI's; its own status line is replaced
-   by .wizard-face-line, which says what Kibo is actually doing. */
+   by .wizard-face-line, which says what Sidekix is actually doing. */
 .wizard-face [role="status"],
 .launch-face [role="status"] {
   display: none;
@@ -911,7 +911,7 @@ button.danger:hover:not(:disabled) {
   pointer-events: none;
 }
 
-/* The copied components bring their own button looks, so Kibo's glass-pill buttons skip
+/* The copied components bring their own button looks, so Sidekix's glass-pill buttons skip
    anything inside .orb-plain. */
 .wizard-face {
   align-items: center;
@@ -923,7 +923,7 @@ button.danger:hover:not(:disabled) {
   max-width: none;
 }
 
-/* Kibo's base rule makes every button inherit the page's light text. The dark play button
+/* Sidekix's base rule makes every button inherit the page's light text. The dark play button
    in the now-playing card needs its own dark icon. */
 .orb-media-card [aria-label="Play"],
 .orb-media-card [aria-label="Pause"] {
@@ -1528,7 +1528,7 @@ html.pick-window #root {
   min-height: 0;
 }
 
-/* Kibo's ambient dark-glass background (v0.8.33): blurred light orbs drifting under dark glass.
+/* Sidekix's ambient dark-glass background (v0.8.33): blurred light orbs drifting under dark glass.
    Only transform/opacity animate (compositor-only); paused while the panel is closed. */
 .orb-ambient {
   position: absolute;
@@ -2355,7 +2355,7 @@ button.stop-btn {
     drop-shadow(0 0 5px var(--char-outline, transparent));
 }
 
-/* ---- v0.8.16: message bar (Kibo's own VoiceSurface since v0.8.34), matching quick actions, tidy header ---- */
+/* ---- v0.8.16: message bar (Sidekix's own VoiceSurface since v0.8.34), matching quick actions, tidy header ---- */
 @theme static {
   /* Surface tokens. Solid secondary: the gooey filter needs it. */
   --color-card: rgba(10, 9, 18, 0.58);
@@ -2910,7 +2910,7 @@ button.copy-btn.is-done {
   justify-content: center;
 }
 
-/* ---- v0.8.21: document tray (card stack rewritten as Kibo's own code in v0.8.35, see THIRD_PARTY.md) ---- */
+/* ---- v0.8.21: document tray (card stack rewritten as Sidekix's own code in v0.8.35, see THIRD_PARTY.md) ---- */
 .dt-tray {
   position: relative;
   z-index: 7;
@@ -3332,7 +3332,7 @@ button.dt-text-btn:hover {
   height: 25px;
 }
 
-/* ---- v0.8.22: "Drop to add to chat" while files are dragged over Kibo ---- */
+/* ---- v0.8.22: "Drop to add to chat" while files are dragged over Sidekix ---- */
 .drop-hint {
   position: absolute;
   inset: 0;
@@ -4114,7 +4114,7 @@ textarea.cx-input {
   min-height: 120px;
 }
 
-/* ---- v0.8.34: Kibo's own switch, loader and message-bar surface ---- */
+/* ---- v0.8.34: Sidekix's own switch, loader and message-bar surface ---- */
 
 .orb-switch {
   position: relative;

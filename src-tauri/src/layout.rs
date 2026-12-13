@@ -668,7 +668,7 @@ mod tests {
     #[test]
     fn the_orb_rests_on_the_taskbar_line() {
         // 2560x1080 with a 48px taskbar: work area is 1032 tall.
-        // Kibo foot is 158px into the window, so the window starts at 874.
+        // Sidekix foot is 158px into the window, so the window starts at 874.
         // v0.8.7: the lowest visible point (28 below the foot, plus 6 motion pad) rests on the
         // taskbar line, so at 100% the window starts 34px higher than the foot alone.
         let bottom = companion_bottom_from_top().round() as i32;

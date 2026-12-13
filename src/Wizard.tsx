@@ -108,7 +108,7 @@ export function Wizard({ onDone }: WizardProps) {
       <p className="who">Step {step + 1} of 4</p>
       {step === 0 && (
         <>
-          <h2>Welcome to Kibo</h2>
+          <h2>Welcome to Sidekix</h2>
           <p className="hint">
             Paste your xAI API key to start talking. Create one at console.x.ai, under API Keys. A
             SuperGrok subscription does not include API credits.
@@ -221,7 +221,7 @@ export function Wizard({ onDone }: WizardProps) {
               checked={settings.launchAtLogin}
               onChange={(event) => patch({ launchAtLogin: event.target.checked })}
             />
-            <label htmlFor="wizard-login">Start Kibo when Windows starts</label>
+            <label htmlFor="wizard-login">Start Sidekix when Windows starts</label>
           </div>
         </>
       )}

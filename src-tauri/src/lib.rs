@@ -1,4 +1,4 @@
-//! Kibo's Rust side: the window, the tray, the hotkeys, and the calls to Grok.
+//! Sidekix's Rust side: the window, the tray, the hotkeys, and the calls to Grok.
 //!
 //! The React code draws the orb. This file is the part that has to talk to
 //! Windows: keep the window on top, hide it, sit in the tray, and start the
@@ -91,6 +91,8 @@ impl Default for AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // v0.8.27: a panic leaves a short crash.log (no paths, no secrets) next to settings.json.
+    // Keep settings, chats and logs from an install made under the old name.
+    diag::migrate_legacy_config_dir();
     diag::install_panic_hook();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -99,7 +101,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_autostart::Builder::new()
-                .app_name("Kibo")
+                .app_name("Sidekix")
                 .build(),
         )
         .on_permission_request(|_webview, kind| {
@@ -283,7 +285,7 @@ pub fn run() {
             tip::tip_place,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Kibo");
+        .expect("error while running Sidekix");
 }
 
 fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
@@ -291,12 +293,12 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit_item])?;
     let Some(icon) = app.default_window_icon().cloned() else {
-        eprintln!("Kibo: the window icon is missing, so the tray icon was not created.");
+        eprintln!("Sidekix: the window icon is missing, so the tray icon was not created.");
         return Ok(());
     };
     TrayIconBuilder::with_id("orb")
         .icon(icon)
-        .tooltip("Kibo")
+        .tooltip("Sidekix")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show-hide" => toggle_window(app),
@@ -321,7 +323,7 @@ fn sync_hotkeys(app: &tauri::AppHandle) {
         return;
     }
     if let Err(err) = app.global_shortcut().unregister_all() {
-        eprintln!("Kibo: could not clear hotkeys ({err}).");
+        eprintln!("Sidekix: could not clear hotkeys ({err}).");
     }
     rshift::bare_clear();
     if let Ok(mut failed) = FAILED.lock() {
@@ -409,7 +411,7 @@ fn run_hotkey(app: &tauri::AppHandle, id: &str, pressed: bool) {
         }
         Some("analyze") => {
             if pressed {
-                // The hotkey means the window in front right now, picked before Kibo shows.
+                // The hotkey means the window in front right now, picked before Sidekix shows.
                 let target = winctx::current_target();
                 let app = app.clone();
                 thread::spawn(move || send_shot(&app, target, true));
@@ -431,8 +433,8 @@ fn run_hotkey(app: &tauri::AppHandle, id: &str, pressed: bool) {
                     Ok(Some(text)) => {
                         let _ = app.emit("selection", serde_json::json!({ "text": text, "pick": pick }));
                     }
-                    Ok(None) => notify(&app, "Kibo", "Highlight some text first, then press the shortcut."),
-                    Err(err) => notify(&app, "Kibo", &err),
+                    Ok(None) => notify(&app, "Sidekix", "Highlight some text first, then press the shortcut."),
+                    Err(err) => notify(&app, "Sidekix", &err),
                 });
             }
         }
@@ -470,7 +472,7 @@ fn register(app: &tauri::AppHandle, id: &str, chord: &str) -> Result<(), String>
         }
         Err(err) => {
             let reason = err.to_string();
-            eprintln!("Kibo: could not register {chord} ({reason}).");
+            eprintln!("Sidekix: could not register {chord} ({reason}).");
             rshift::log(app, &format!("hotkey NOT registered: {chord} ({reason})"));
             Err(reason)
         }
@@ -491,7 +493,7 @@ fn reveal(app: &tauri::AppHandle, window: &WebviewWindow) {
     }
     let rest_x = settings::load(app).ok().and_then(|s| s.orb_rest_x);
     if let Err(err) = layout::seat_collapsed(app, window, rest_x) {
-        eprintln!("Kibo: could not place the window: {err}");
+        eprintln!("Sidekix: could not place the window: {err}");
     }
     let _ = window.set_always_on_top(true);
     let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
@@ -503,7 +505,7 @@ fn reveal(app: &tauri::AppHandle, window: &WebviewWindow) {
         let state = app.state::<AppState>();
         let mut runtime = state.inner.lock().expect("orb state");
         runtime.auto_hidden = true;
-        eprintln!("Kibo: staying hidden because another app is fullscreen");
+        eprintln!("Sidekix: staying hidden because another app is fullscreen");
         return;
     }
     let _ = window.show();
@@ -687,7 +689,7 @@ fn hotkeys_suspend(app: tauri::AppHandle) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     rshift::SUSPENDED.store(true, Ordering::SeqCst);
     if let Err(err) = app.global_shortcut().unregister_all() {
-        eprintln!("Kibo: could not pause hotkeys ({err}).");
+        eprintln!("Sidekix: could not pause hotkeys ({err}).");
     }
     rshift::log(&app, "shortcuts paused for recording");
     let app = app.clone();
@@ -715,7 +717,7 @@ fn hotkeys_resume(app: tauri::AppHandle) {
 fn hotkey_failures() -> Vec<HotkeyFailure> {
     FAILED.lock().map(|failed| failed.clone()).unwrap_or_default()
 }
-/// Lets the page write a line to the Kibo log (shader errors and the like).
+/// Lets the page write a line to the Sidekix log (shader errors and the like).
 #[tauri::command]
 fn orb_log(app: tauri::AppHandle, text: String) {
     rshift::log(&app, &text.chars().take(400).collect::<String>());
@@ -828,7 +830,7 @@ fn panel_size(
     Ok(PanelSize { width, height })
 }
 
-/// v0.8.6: "Show / hide Kibo" from the command palette. Same as the toggle hotkey.
+/// v0.8.6: "Show / hide Sidekix" from the command palette. Same as the toggle hotkey.
 #[tauri::command]
 fn toggle_orb(app: tauri::AppHandle) {
     toggle_window(&app);
@@ -839,7 +841,7 @@ fn quit_app(app: tauri::AppHandle) {
     exit_app(&app);
 }
 
-/// "Open <app>" from the page (a voice command or an action). Returns what Kibo says back.
+/// "Open <app>" from the page (a voice command or an action). Returns what Sidekix says back.
 #[tauri::command]
 async fn open_app_by_name(name: String) -> Result<String, String> {
     let name = name.trim().to_string();
@@ -888,13 +890,13 @@ fn apply_companion_scale(app: &tauri::AppHandle, pct: u32) {
             // v0.8.9: same layout function, anchored at the companion's foot.
             if let Some(foot) = layout::anchor_foot(&window, mode) {
                 if let Err(err) = layout::place_arranged(app, &window, mode, foot) {
-                    eprintln!("Kibo: could not resize for the companion size: {err}");
+                    eprintln!("Sidekix: could not resize for the companion size: {err}");
                 }
             }
         } else if mode.is_chat() {
             // v0.8.4: the slider moved while the panel is open. Re-fit live, keeping the foot.
             if let Err(err) = refit_chat_from(app, &window, mode, old) {
-                eprintln!("Kibo: could not fit the chat window: {err}");
+                eprintln!("Sidekix: could not fit the chat window: {err}");
             }
         }
     }
@@ -946,7 +948,7 @@ fn apply_login(app: &tauri::AppHandle, enabled: bool) {
         app.autolaunch().disable()
     };
     if let Err(err) = result {
-        eprintln!("Kibo: could not change the Windows startup setting ({err}).");
+        eprintln!("Sidekix: could not change the Windows startup setting ({err}).");
     }
 }
 
@@ -1062,7 +1064,7 @@ fn tick_fullscreen(app: &tauri::AppHandle) {
         runtime.auto_hidden = true;
         runtime.fading = true;
         drop(runtime);
-        eprintln!("Kibo: fading out for a fullscreen app");
+        eprintln!("Sidekix: fading out for a fullscreen app");
         let _ = app.emit("presence", "out");
         let app2 = app.clone();
         let window2 = window.clone();
@@ -1083,7 +1085,7 @@ fn tick_fullscreen(app: &tauri::AppHandle) {
         runtime.auto_hidden = false;
         runtime.fading = false;
         drop(runtime);
-        eprintln!("Kibo: fullscreen app is gone, fading the orb back in");
+        eprintln!("Sidekix: fullscreen app is gone, fading the orb back in");
         show_window(&window, false);
         let _ = app.emit("presence", "in");
     }
@@ -1114,13 +1116,13 @@ fn start_snip(app: &tauri::AppHandle) {
             Ok(png) => {
                 *app.state::<AppState>().snip_png.lock().expect("snip") = Some(png);
                 if let Err(err) = open_snip_window(&app) {
-                    eprintln!("Kibo: {err}");
+                    eprintln!("Sidekix: {err}");
                     finish_snip_window(&app);
                     let _ = app.emit("snip-error", err);
                 }
             }
             Err(err) => {
-                eprintln!("Kibo: {err}");
+                eprintln!("Sidekix: {err}");
                 finish_snip_window(&app);
                 let _ = app.emit("snip-error", err);
             }
@@ -1198,7 +1200,7 @@ fn send_shot(app: &tauri::AppHandle, target: Option<isize>, outline: bool) {
     }
 }
 
-/// Glow around `target` for a moment so the user sees what Kibo is about to look at, then take
+/// Glow around `target` for a moment so the user sees what Sidekix is about to look at, then take
 /// the glow away before the capture (PrintWindow never sees it, but BitBlt fallback would).
 pub(crate) fn show_target(app: &tauri::AppHandle, target: isize) {
     let Some(rect) = winctx::frame_rect(target) else { return };
@@ -1212,7 +1214,7 @@ pub(crate) fn show_target(app: &tauri::AppHandle, target: isize) {
 }
 
 /// "Analyze this window" from the chat, the menu, a spoken phrase or the help bubble: the
-/// given window, or else the last window the user used that isn't Kibo. Only runs when asked; the
+/// given window, or else the last window the user used that isn't Sidekix. Only runs when asked; the
 /// picture is never written to disk.
 #[tauri::command]
 async fn analyze_window(app: tauri::AppHandle, hwnd: Option<isize>) -> Result<winctx::WindowShot, String> {
@@ -1233,7 +1235,7 @@ async fn analyze_window(app: tauri::AppHandle, hwnd: Option<isize>) -> Result<wi
 }
 
 /// On a PC with more than one monitor, glow briefly around the monitor the cursor is on, so
-/// it's clear which screen Kibo is about to work with. Checked only when Kibo is invoked.
+/// it's clear which screen Sidekix is about to work with. Checked only when Sidekix is invoked.
 pub(crate) fn glow_cursor_screen() {
     let Some(rect) = cursor_monitor() else { return };
     // The outline overlay draws its line MARGIN px inside the rectangle it's given plus the
@@ -1278,7 +1280,7 @@ fn cursor_monitor() -> Option<(i32, i32, i32, i32)> {
     None
 }
 
-/// The page calls this when Kibo is invoked from it (a click on the companion, push-to-talk).
+/// The page calls this when Sidekix is invoked from it (a click on the companion, push-to-talk).
 #[tauri::command]
 fn screen_glow() {
     glow_cursor_screen();

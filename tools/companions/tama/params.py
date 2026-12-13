@@ -33,5 +33,5 @@ MUZZLE = (0.0, -0.2, 1.0)   # pale muzzle blob (patch kind 1 colours it; no extr
 COLORS = dict(fur="#4f9dff", tips="#d6e9ff", blush="#ff8fa3", eyes="#0b1020", patch="#f4f9ff")
 PATCH_KIND = 1
 
-# Kibo manifest values. footY is a first estimate (see README.md): it is tuned on screen.
+# Sidekix manifest values. footY is a first estimate (see README.md): it is tuned on screen.
 MANIFEST = dict(fluffySize=192, footY=0.832)   # computed by frame.py, calibrated on Mikan (0.792)

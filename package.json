@@ -1,5 +1,5 @@
 {
-  "name": "kibo",
+  "name": "sidekix",
   "private": true,
   "version": "0.9.0",
   "description": "A living desktop companion for Windows: hold Right Shift to talk to Grok.",
@@ -7,7 +7,7 @@
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/arty778800/kibo.git"
+    "url": "git+https://github.com/arty778800/sidekix.git"
   },
   "type": "module",
   "scripts": {

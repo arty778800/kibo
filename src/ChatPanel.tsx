@@ -69,7 +69,7 @@ interface ChatPanelProps {
   /** The quick buttons (v0.8.20: from the action list, so Settings > Actions & Shortcuts decides them). */
   quick: QuickAction[];
   onQuick: (id: string) => void;
-  /** The steps of what Kibo is doing now, shown as a checklist above the conversation. */
+  /** The steps of what Sidekix is doing now, shown as a checklist above the conversation. */
   job: Job | null;
   onStop: () => void;
   /** Hovering "Analyze window": outline the window it would capture. */

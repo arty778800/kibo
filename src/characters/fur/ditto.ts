@@ -1,5 +1,5 @@
 // Ditto (ditto): A plump, glowing gummy-jelly drop with a curly teardrop tip, soft crown lobes and wiggly little arms.
-// Original Kibo companion, 100% new shapes and palette. Style "gel": luscious translucent gummy jelly with subsurface glow, no fur shells; aqua > periwinkle > violet > berry gradient by height
+// Original Sidekix companion, 100% new shapes and palette. Style "gel": luscious translucent gummy jelly with subsurface glow, no fur shells; aqua > periwinkle > violet > berry gradient by height
 import { ellipsoid as E, smin, tilted } from "./sdf";
 import type { CharacterDef } from "./characters";
 

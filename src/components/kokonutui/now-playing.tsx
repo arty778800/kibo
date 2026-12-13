@@ -3,7 +3,7 @@
 /**
  * ORB ADAPTATION NOTE
  * Copied from Kokonut UI's Now Playing (MIT, see the credit below). The disc, tonearm,
- * level bars, rolling time and rubber scrubber are unchanged. Kibo adds, and only adds:
+ * level bars, rolling time and rubber scrubber are unchanged. Sidekix adds, and only adds:
  *  - `live`: real Windows media data. When given, the card follows it instead of the
  *    demo playlist, never auto-advances, and routes play, previous, next and seek to
  *    the `on...` callbacks (Windows does the actual work).
@@ -739,18 +739,18 @@ export interface NowPlayingProps {
   glassEffect?: boolean;
   onTrackChange?: (index: number) => void;
   className?: string;
-  /** Kibo: drive the card from real media data instead of the demo playlist. */
+  /** Sidekix: drive the card from real media data instead of the demo playlist. */
   live?: LiveMedia;
-  /** Kibo: live mode only. Windows runs these; the card shows the result. */
+  /** Sidekix: live mode only. Windows runs these; the card shows the result. */
   onPlayPause?: () => void;
   onNext?: () => void;
   onPrevious?: () => void;
   onSeek?: (seconds: number) => void;
-  /** Kibo: shorter layout, controls beside the title. */
+  /** Sidekix: shorter layout, controls beside the title. */
   compact?: boolean;
 }
 
-/** Kibo: what the Windows media session reports. `stamp` changes with every update. */
+/** Sidekix: what the Windows media session reports. `stamp` changes with every update. */
 export interface LiveMedia {
   title: string;
   artist: string;
@@ -854,7 +854,7 @@ export function NowPlaying({
     wakeRef.current();
   }, []);
 
-  // Kibo: follow the Windows media session. The local clock keeps counting between
+  // Sidekix: follow the Windows media session. The local clock keeps counting between
   // updates, so only a real jump (seek, new track) moves it.
   const liveStamp = live?.stamp;
   React.useEffect(() => {
