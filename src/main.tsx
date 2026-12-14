@@ -6,6 +6,7 @@ import { SnipView } from "./SnipView";
 import { TipView } from "./TipView";
 import { OfferView } from "./OfferView";
 import { PickView } from "./PickView";
+import { MeldView } from "./MeldView";
 import "./frameCap";
 import "./styles.css";
 
@@ -16,6 +17,6 @@ const label = getCurrentWindow().label;
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    {label === "snip" ? <SnipView /> : label === "tip" ? <TipView /> : label === "offer" ? <OfferView /> : label === "pick" ? <PickView /> : <App />}
+    {label === "snip" ? <SnipView /> : label === "tip" ? <TipView /> : label === "offer" ? <OfferView /> : label === "pick" ? <PickView /> : label === "meld" ? <MeldView /> : <App />}
   </React.StrictMode>,
 );

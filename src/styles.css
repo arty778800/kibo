@@ -4370,3 +4370,82 @@ html.latch-squish .orb-visual {
   cursor: pointer;
 }
 .latch-actions button:hover { background: rgba(255, 255, 255, 0.14); }
+
+/* ---- v0.9.1 meld: the companion melted into a window's border ---- */
+.meld-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  background: transparent;
+}
+.orb-visual {
+  transition: transform 0.55s cubic-bezier(0.3, 1.6, 0.5, 1), opacity 0.3s ease;
+}
+html.is-melded .app:not(.is-open):not(.is-menu) .orb-visual {
+  transform: scale(0.18) translateY(60px);
+  opacity: 0;
+  transition: transform 0.45s cubic-bezier(0.6, -0.35, 0.7, 0.4), opacity 0.3s ease 0.12s;
+}
+.meld-head {
+  position: absolute;
+  left: var(--meld-x, 50%);
+  top: var(--meld-y, 96px);
+  width: 62px;
+  height: 58px;
+  margin: -29px 0 0 -31px;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.15);
+  transition: opacity 0.25s ease, transform 0.35s ease;
+}
+html.is-melded .app:not(.is-open):not(.is-menu) .meld-head {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 0.3s ease 0.15s, transform 0.6s cubic-bezier(0.3, 1.7, 0.5, 1) 0.15s;
+}
+.meld-blob {
+  position: absolute;
+  inset: 0;
+  border-radius: 52% 48% 46% 54% / 58% 55% 45% 42%;
+  background: radial-gradient(circle at 36% 30%, var(--meld-hi, #5a5a6e) 0%, var(--meld-body, #0b0b10) 58%);
+  box-shadow: 0 0 16px var(--meld-glow, rgba(220, 225, 255, 0.35)), inset 0 -6px 10px rgba(0, 0, 0, 0.35);
+  animation: meld-wobble 2.8s ease-in-out infinite;
+}
+@keyframes meld-wobble {
+  0%, 100% { border-radius: 52% 48% 46% 54% / 58% 55% 45% 42%; transform: scale(1, 1); }
+  33% { border-radius: 46% 54% 52% 48% / 52% 60% 40% 48%; transform: scale(1.04, 0.96); }
+  66% { border-radius: 55% 45% 50% 50% / 60% 50% 50% 40%; transform: scale(0.97, 1.03); }
+}
+.meld-eyes {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  translate: -50% -50%;
+  overflow: visible;
+}
+.meld-eyes path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.6));
+}
+html.is-melded .app:not(.is-open):not(.is-menu) .meld-eyes {
+  animation: meld-peek 0.7s cubic-bezier(0.3, 1.6, 0.5, 1) 0.35s both, meld-blink 5s ease-in-out 1.2s infinite;
+}
+@keyframes meld-peek {
+  from { transform: translateY(10px) scaleY(0.2); opacity: 0; }
+  to { transform: translateY(0) scaleY(1); opacity: 1; }
+}
+@keyframes meld-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.15); }
+}
+html.is-melded .app:not(.is-open):not(.is-menu) button.latch-badge {
+  top: calc(var(--meld-y, 96px) - 50px) !important;
+  left: calc(var(--meld-x, 50%) + 10px) !important;
+}
+

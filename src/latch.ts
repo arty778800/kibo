@@ -52,7 +52,43 @@ export const STALE_MS = 90_000;
 
 export const latchProbe = (preview: boolean) => invoke<LatchProbe | null>("latch_probe", { preview });
 export const latchPreviewOff = () => invoke<void>("latch_preview_off");
-export const latchAttach = (hwnd: number, side: LatchSide, frac: number) => invoke<void>("latch_attach", { hwnd, side, frac });
+export interface MeldPalette {
+  body: string;
+  hi: string;
+  glow: string;
+}
+
+/** The goo colours for each companion: the blob is the companion melted down. */
+const MELD_PALETTES: Record<string, MeldPalette> = {
+  art: { body: "#1b2254", hi: "#6f7fe0", glow: "rgba(95, 242, 216, 0.55)" },
+  "grok-bot": { body: "#0b0b10", hi: "#5a5a6e", glow: "rgba(220, 225, 255, 0.35)" },
+  tama: { body: "#b9773f", hi: "#f3c995", glow: "rgba(255, 196, 120, 0.5)" },
+  ditto: { body: "#7d4fd0", hi: "#c9a8ff", glow: "rgba(190, 140, 255, 0.55)" },
+  droid: { body: "#4f5868", hi: "#b5c0d0", glow: "rgba(130, 200, 255, 0.5)" },
+};
+
+export function meldPalette(skin: string): MeldPalette {
+  return MELD_PALETTES[skin] ?? MELD_PALETTES["grok-bot"];
+}
+
+/** Stick to a window and melt into it. Returns where the head sits in the companion window (CSS px). */
+export const latchAttach = (hwnd: number, side: LatchSide, frac: number, palette?: MeldPalette) =>
+  invoke<{ x: number; y: number }>("latch_attach", { hwnd, side, frac, palette: palette ?? null });
+
+/** Melted look on the companion window: the 3D companion shrinks away into a blob head. */
+export function setMeldLook(on: boolean, head?: { x: number; y: number }, palette?: MeldPalette) {
+  const root = document.documentElement;
+  if (head) {
+    root.style.setProperty("--meld-x", `${head.x}px`);
+    root.style.setProperty("--meld-y", `${head.y}px`);
+  }
+  if (palette) {
+    root.style.setProperty("--meld-body", palette.body);
+    root.style.setProperty("--meld-hi", palette.hi);
+    root.style.setProperty("--meld-glow", palette.glow);
+  }
+  root.classList.toggle("is-melded", on);
+}
 export const latchDetach = () => invoke<void>("latch_detach");
 export const latchHold = (hold: boolean) => invoke<void>("latch_hold", { hold });
 export const latchWatch = (hwnds: number[]) => invoke<void>("latch_watch", { hwnds });

@@ -84,6 +84,8 @@ import {
   latchProbe,
   latchRead,
   latchWatch,
+  meldPalette,
+  setMeldLook,
   shortTitle,
   STALE_MS,
   type ChainItem,
@@ -186,6 +188,8 @@ export default function App() {
   const [glassBackground, setGlassBackground] = useState(true);
   const [glassShape, setGlassShape] = useState<"drops" | "egg">("drops");
   const [skin, setSkin] = useState(DEFAULT_CHARACTER);
+  const skinRef = useRef(skin);
+  skinRef.current = skin;
   // The steps of the current job (capture, send, research, write), shown as a checklist.
   const [job, setJobState] = useState<Job | null>(null);
   const jobRef = useRef<Job | null>(null);
@@ -701,7 +705,24 @@ export default function App() {
     window.setTimeout(() => root.classList.remove("latch-squish"), 720);
   }
 
+  const meldTimer = useRef(0);
+  /** Stick to a window: squish, then melt into its border (the overlay flows in on its own). */
+  async function attachTo(hwnd: number, side: "left" | "right", frac: number) {
+    const palette = meldPalette(skinRef.current);
+    const head = await latchAttach(hwnd, side, frac, palette);
+    anchorRef.current = hwnd;
+    squish();
+    window.clearTimeout(meldTimer.current);
+    meldTimer.current = window.setTimeout(() => setMeldLook(true, head, palette), 300);
+  }
+
+  function unmeldLook() {
+    window.clearTimeout(meldTimer.current);
+    setMeldLook(false);
+  }
+
   async function unstick(opts?: { quiet?: boolean; fall?: boolean }) {
+    unmeldLook();
     anchorRef.current = 0;
     await latchDetach().catch(() => undefined);
     writeChain([]);
@@ -715,9 +736,7 @@ export default function App() {
     writeChain(next);
     if (hwnd === anchorRef.current) {
       const anchor = next[next.length - 1];
-      anchorRef.current = anchor.hwnd;
-      await latchAttach(anchor.hwnd, "right", 0.5).catch(() => undefined);
-      squish();
+      await attachTo(anchor.hwnd, "right", 0.5).catch(() => undefined);
     }
   }
 
@@ -757,15 +776,13 @@ export default function App() {
     const fresh: ChainItem = { hwnd: hit.hwnd, title: hit.title, process: hit.process, readAt: 0 };
     const next = existing ? current : hit.add && current.length ? [...current, fresh] : [fresh];
     try {
-      await latchAttach(hit.hwnd, hit.side, hit.frac);
+      await attachTo(hit.hwnd, hit.side, hit.frac);
     } catch (err) {
       toast(errorText(err));
       if (current.length) await unstick({ quiet: true, fall: false });
       return false;
     }
-    anchorRef.current = hit.hwnd;
     writeChain(next);
-    squish();
     if (!existing) {
       toast(next.length > 1 ? `Added ${shortTitle(hit.title, 26)} · ${next.length} windows` : `Stuck to ${shortTitle(hit.title, 30)}`);
       void readChainItem(hit.hwnd);
@@ -778,6 +795,7 @@ export default function App() {
     lost: (hwnd) => {
       const rest = chainRef.current.filter((item) => item.hwnd !== hwnd);
       if (!rest.length) {
+        unmeldLook();
         anchorRef.current = 0;
         writeChain([]);
         toast("The window closed, so I let go.");
@@ -786,8 +804,7 @@ export default function App() {
       }
       writeChain(rest);
       const anchor = rest[rest.length - 1];
-      anchorRef.current = anchor.hwnd;
-      void latchAttach(anchor.hwnd, "right", 0.5).then(squish).catch(() => undefined);
+      void attachTo(anchor.hwnd, "right", 0.5).catch(() => undefined);
     },
     gone: (hwnd) => {
       if (chainRef.current.some((item) => item.hwnd === hwnd)) writeChain(chainRef.current.filter((item) => item.hwnd !== hwnd));
@@ -1318,7 +1335,11 @@ export default function App() {
     // v0.9.1 snap to window.
     setLatchHooks({
       start: () => {
-        if (chainRef.current.length) void latchHold(true).catch(() => undefined);
+        if (!chainRef.current.length) return;
+        // Pulled out of the window: the companion pops back out and the goo slurps back in.
+        window.clearTimeout(meldTimer.current);
+        setMeldLook(false);
+        void latchHold(true).catch(() => undefined);
       },
       hover: () => void latchProbe(true).catch(() => undefined),
       drop: () => latchApi.current?.drop() ?? Promise.resolve(false),
@@ -1623,6 +1644,15 @@ export default function App() {
         onMenu={() => void show(mode === "menu" ? "orb" : "menu")}
       />
       {launchFace && mode === "orb" && characterById(skin).type === "builtin" && <LaunchFace onDone={() => setLaunchFace(false)} />}
+      {chain.length > 0 && (
+        <div className="meld-head" aria-hidden="true">
+          <div className="meld-blob" />
+          <svg className="meld-eyes" viewBox="0 0 40 16" width="34" height="14">
+            <path d="M3 13 Q9 2 15 13" />
+            <path d="M25 13 Q31 2 37 13" />
+          </svg>
+        </div>
+      )}
       {chain.length > 0 && mode === "orb" && (
         <button
           type="button"

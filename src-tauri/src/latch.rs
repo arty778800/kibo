@@ -7,18 +7,29 @@
 //! moves the companion with it. It also watches every window in the chain: a closed window is
 //! reported ("latch-gone", "latch-lost") and a title change ("latch-title") makes the page
 //! re-read that window's content.
+//!
+//! Meld: once stuck, the companion melts into the window. A transparent, click-through overlay
+//! window ("meld", MeldView.tsx) is laid exactly over the window's frame, kept just above it in
+//! the z-order, and draws a goo rim in the companion's colours along the border. The companion
+//! window itself shrinks to a small blob head with peeking eyes on the edge (still draggable:
+//! pulling it out un-melds and lets go).
 
 use crate::{overlay, winctx};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-/// Must match companion.ts: the drawn companion's centre in the window, and its radius (CSS px).
+/// Must match companion.ts: the drawn companion's centre in the window (CSS px).
 const CENTER_Y: f64 = 96.0;
-const RADIUS: f64 = 62.0;
+/// The meld head sits this far (CSS px, before companion zoom) above the companion's foot.
+const HEAD_UP: f64 = 38.0;
+/// How far inside the window's border the head's centre rides (CSS px).
+const HEAD_INSET: f64 = 14.0;
+/// Room kept above and below the head along the edge (CSS px).
+const HEAD_ROOM: f64 = 44.0;
 /// How far (CSS px) from a window's left or right edge a drop still latches.
 const REACH: f64 = 120.0;
 /// Most text read from one window, in characters.
@@ -54,6 +65,159 @@ static STATE: Mutex<Latch> = Mutex::new(Latch {
     preview: None,
 });
 static STARTED: AtomicBool = AtomicBool::new(false);
+/// The meld overlay's HWND (0: not created yet), and a counter so a late hide never hides a
+/// newer meld.
+static MELD_HWND: AtomicIsize = AtomicIsize::new(0);
+static MELD_SEQ: AtomicU64 = AtomicU64::new(0);
+static MELD: Mutex<Option<MeldState>> = Mutex::new(None);
+
+/// What the meld overlay draws.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeldState {
+    side: Side,
+    frac: f64,
+    /// "in": flow into the border; "out": pull back into the head.
+    phase: &'static str,
+    /// Wait this long (ms) before flowing in, so the squish plays first.
+    delay: u32,
+    /// The companion's colours: body, highlight, glow (CSS colours).
+    palette: serde_json::Value,
+    seq: u64,
+}
+
+/// Where the head is drawn inside the companion window, CSS px.
+#[derive(Clone, Serialize)]
+pub struct HeadPoint {
+    x: f64,
+    y: f64,
+}
+
+fn head_point() -> (f64, f64) {
+    let (fx, fy) = crate::layout::WindowMode::Orb.orb_center();
+    (fx, fy - HEAD_UP * crate::layout::zoom())
+}
+
+fn set_meld_phase(app: &AppHandle, phase: &'static str, delay: u32) {
+    let state = {
+        let Ok(mut guard) = MELD.lock() else { return };
+        let Some(state) = guard.as_mut() else { return };
+        state.phase = phase;
+        state.delay = delay;
+        state.seq = MELD_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+        state.clone()
+    };
+    let _ = app.emit_to("meld", "meld-state", state);
+}
+
+/// The meld overlay page asks for the state once it has loaded.
+#[tauri::command]
+pub fn meld_current() -> Option<MeldState> {
+    MELD.lock().ok().and_then(|guard| guard.clone())
+}
+
+fn ensure_meld(app: &AppHandle) -> Result<(), String> {
+    if app.get_webview_window("meld").is_some() {
+        return Ok(());
+    }
+    let window = WebviewWindowBuilder::new(app, "meld", WebviewUrl::default())
+        .title("Sidekix meld")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .focused(false)
+        .focusable(false)
+        .visible(false)
+        .inner_size(16.0, 16.0)
+        .build()
+        .map_err(|err| format!("Could not open the meld overlay: {err}"))?;
+    let _ = window.set_ignore_cursor_events(true);
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        MELD_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+/// Lay the overlay exactly over the anchor's frame, just above it in the z-order (not topmost,
+/// so windows in front of the anchor stay in front of the goo too). Hidden while minimized.
+static OV_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// Show or hide the overlay through Tauri (so WebView2 knows it is visible), only on change.
+fn overlay_visible(app: &AppHandle, show: bool) {
+    if OV_SHOWN.swap(show, Ordering::SeqCst) == show {
+        return;
+    }
+    if let Some(window) = app.get_webview_window("meld") {
+        if show {
+            let _ = window.show();
+            let _ = window.set_ignore_cursor_events(true);
+        } else {
+            let _ = window.hide();
+        }
+    }
+}
+
+#[cfg(windows)]
+fn follow_overlay(app: &AppHandle, anchor: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GW_HWNDPREV, GetWindow, GetWindowRect, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SetWindowPos,
+    };
+    let raw = MELD_HWND.load(Ordering::SeqCst);
+    if raw == 0 {
+        return;
+    }
+    let overlay = HWND(raw as *mut core::ffi::c_void);
+    let target = HWND(anchor as *mut core::ffi::c_void);
+    unsafe {
+        if !winctx::alive(anchor) {
+            overlay_visible(app, false);
+            return;
+        }
+        let Some((l, t, r, b)) = winctx::frame_rect(anchor) else { return };
+        let mut now = windows::Win32::Foundation::RECT::default();
+        let _ = GetWindowRect(overlay, &mut now);
+        let moved = (now.left, now.top, now.right, now.bottom) != (l, t, r, b);
+        let prev = GetWindow(target, GW_HWNDPREV).unwrap_or_default();
+        let z_ok = prev == overlay;
+        if !moved && z_ok {
+            overlay_visible(app, true);
+            return;
+        }
+        // Insert after the window above the anchor = directly above the anchor.
+        let after = if prev.0.is_null() || prev == overlay { None } else { Some(prev) };
+        let mut flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
+        let insert = match after {
+            Some(window) => Some(window),
+            None if z_ok => {
+                flags |= windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER;
+                None
+            }
+            None => Some(windows::Win32::UI::WindowsAndMessaging::HWND_TOP),
+        };
+        let _ = SetWindowPos(overlay, insert, l, t, r - l, b - t, flags);
+    }
+    overlay_visible(app, true);
+}
+
+#[cfg(not(windows))]
+fn follow_overlay(_app: &AppHandle, _anchor: isize) {}
+
+fn hide_overlay_later(app: &AppHandle) {
+    let seq = MELD_SEQ.load(Ordering::SeqCst);
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(800));
+        let anchor = STATE.lock().map(|st| st.anchor).unwrap_or(0);
+        if anchor == 0 && MELD_SEQ.load(Ordering::SeqCst) == seq {
+            overlay_visible(&app, false);
+        }
+    });
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -176,9 +340,16 @@ pub fn latch_preview_off() {
     }
 }
 
-/// Sucker onto a window's edge and follow it from now on.
+/// Sucker onto a window's edge, melt into its border, and follow it from now on. Async so that
+/// creating the overlay window never blocks the main thread.
 #[tauri::command]
-pub fn latch_attach(app: AppHandle, hwnd: isize, side: Side, frac: f64) -> Result<(), String> {
+pub async fn latch_attach(
+    app: AppHandle,
+    hwnd: isize,
+    side: Side,
+    frac: f64,
+    palette: Option<serde_json::Value>,
+) -> Result<HeadPoint, String> {
     if !winctx::alive(hwnd) {
         return Err("That window is gone.".into());
     }
@@ -195,24 +366,25 @@ pub fn latch_attach(app: AppHandle, hwnd: isize, side: Side, frac: f64) -> Resul
             overlay::outline_hide();
         }
     }
+    let frac = frac.clamp(0.06, 0.94);
+    if let Ok(mut guard) = MELD.lock() {
+        let palette = palette.or_else(|| guard.as_ref().map(|state| state.palette.clone())).unwrap_or(serde_json::Value::Null);
+        *guard = Some(MeldState { side, frac, phase: "in", delay: 0, palette, seq: 0 });
+    }
+    ensure_meld(&app)?;
     ensure_thread(&app);
     place(&app);
-    // A short glow around the window it just stuck to.
-    if let Some(rect) = winctx::frame_rect(hwnd) {
-        overlay::outline_show(rect);
-        thread::spawn(move || {
-            thread::sleep(Duration::from_millis(750));
-            if overlay::outline_visible() == Some(rect) {
-                overlay::outline_hide();
-            }
-        });
-    }
-    Ok(())
+    follow_overlay(&app, hwnd);
+    set_meld_phase(&app, "in", 320);
+    let (x, y) = head_point();
+    Ok(HeadPoint { x, y })
 }
 
 /// Let go of every window.
 #[tauri::command]
-pub fn latch_detach() {
+pub fn latch_detach(app: AppHandle) {
+    set_meld_phase(&app, "out", 0);
+    hide_overlay_later(&app);
     if let Ok(mut st) = STATE.lock() {
         st.anchor = 0;
         st.hold = false;
@@ -225,9 +397,11 @@ pub fn latch_detach() {
 
 /// While the user drags the companion, stop following.
 #[tauri::command]
-pub fn latch_hold(hold: bool) {
-    if let Ok(mut st) = STATE.lock() {
-        st.hold = hold;
+pub fn latch_hold(app: AppHandle, hold: bool) {
+    let was = STATE.lock().map(|mut st| std::mem::replace(&mut st.hold, hold)).unwrap_or(false);
+    if hold && !was {
+        // Pulled out: the goo flows back into the companion.
+        set_meld_phase(&app, "out", 0);
     }
 }
 
@@ -317,37 +491,18 @@ fn place(app: &AppHandle) {
     }
     let Some(window) = app.get_webview_window("main") else { return };
     let Some((l, t, r, b)) = winctx::frame_rect(anchor) else { return };
-    let (Ok(size), Ok(s), Ok(now)) = (window.outer_size(), window.scale_factor(), window.outer_position()) else { return };
-    let rad = RADIUS * s;
+    let (Ok(s), Ok(now)) = (window.scale_factor(), window.outer_position()) else { return };
     let (lf, tf, rf, bf) = (l as f64, t as f64, r as f64, b as f64);
-    let cy = if bf - tf > rad * 2.0 { (tf + frac * (bf - tf)).clamp(tf + rad, bf - rad) } else { (tf + bf) / 2.0 };
-    // Half a body outside the edge, the suction cup on the frame.
-    let mut cx = match side {
-        Side::Right => rf + rad * 0.45,
-        Side::Left => lf - rad * 0.45,
+    let room = HEAD_ROOM * s;
+    let cy = if bf - tf > room * 2.0 { (tf + frac * (bf - tf)).clamp(tf + room, bf - room) } else { (tf + bf) / 2.0 };
+    // The head rides just inside the border, melted into it.
+    let cx = match side {
+        Side::Right => rf - HEAD_INSET * s,
+        Side::Left => lf + HEAD_INSET * s,
     };
-    // A window flush with the screen edge: sit just inside it instead.
-    if let Ok(monitors) = window.available_monitors() {
-        let (mx, my) = ((lf + rf) / 2.0, (tf + bf) / 2.0);
-        let area = monitors
-            .iter()
-            .map(|m| m.work_area())
-            .find(|wa| {
-                let (ax, ay) = (wa.position.x as f64, wa.position.y as f64);
-                mx >= ax && mx < ax + wa.size.width as f64 && my >= ay && my < ay + wa.size.height as f64
-            });
-        if let Some(wa) = area {
-            let (ax, aw) = (wa.position.x as f64, wa.size.width as f64);
-            if cx + rad > ax + aw {
-                cx = rf - rad * 0.8;
-            }
-            if cx - rad < ax {
-                cx = lf + rad * 0.8;
-            }
-        }
-    }
-    let x = (cx - size.width as f64 / 2.0).round() as i32;
-    let y = (cy - CENTER_Y * s).round() as i32;
+    let (hx, hy) = head_point();
+    let x = (cx - hx * s).round() as i32;
+    let y = (cy - hy * s).round() as i32;
     if now.x != x || now.y != y {
         let _ = window.set_position(PhysicalPosition::new(x, y));
     }
@@ -377,10 +532,15 @@ fn ensure_thread(app: &AppHandle) {
                     }
                     st.watch.retain(|(h, _)| *h != anchor);
                 }
+                set_meld_phase(&app, "out", 0);
+                hide_overlay_later(&app);
                 let _ = app.emit("latch-lost", anchor);
                 continue;
             }
             place(&app);
+            if anchor != 0 {
+                follow_overlay(&app, anchor);
+            }
             // Titles and closes, about four times a second.
             if tick % 15 == 0 {
                 for (hwnd, title) in watch {

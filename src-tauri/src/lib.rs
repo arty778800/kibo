@@ -292,6 +292,7 @@ pub fn run() {
             latch::latch_watch,
             latch::latch_next_target,
             latch::latch_read,
+            latch::meld_current,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sidekix");
