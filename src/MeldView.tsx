@@ -20,6 +20,10 @@ interface MeldState {
   delay: number;
   palette: Palette | null;
   seq: number;
+  /** v0.9.3: a window is being dragged over the stack. */
+  hover?: boolean;
+  /** v0.9.3: bumps when a window joins the stack. */
+  gulp?: number;
 }
 
 const DEFAULT_PALETTE: Palette = { body: "#101018", hi: "#4a4a5e", glow: "rgba(150,170,255,0.35)" };
@@ -85,12 +89,24 @@ export function MeldView() {
   /** Coverage of the border: 0 = all in the head, 1 = all the way round. */
   const cover = useRef(0);
   const startAt = useRef(0);
+  const fx = useRef({ hover: 0, gulpAt: -10, gulp: -1 });
 
   useEffect(() => {
     document.documentElement.style.background = "transparent";
     document.body.style.background = "transparent";
     const apply = (next: MeldState | null) => {
       if (!next) return;
+      const was = state.current;
+      if (fx.current.gulp < 0) fx.current.gulp = next.gulp ?? 0;
+      else if ((next.gulp ?? 0) !== fx.current.gulp) {
+        fx.current.gulp = next.gulp ?? 0;
+        fx.current.gulpAt = performance.now() / 1000;
+      }
+      // A state update (hover, gulp, a taller stack) while melted in keeps it melted in.
+      if (was && was.phase === "in" && next.phase === "in" && next.delay === 0) {
+        state.current = next;
+        return;
+      }
       state.current = next;
       startAt.current = performance.now() + (next.phase === "in" ? next.delay : 0);
     };
@@ -111,11 +127,14 @@ export function MeldView() {
       const target = st.phase === "in" && now >= startAt.current ? 1 : 0;
       const speed = target > cover.current ? 1.15 : 2.6;
       cover.current += Math.sign(target - cover.current) * Math.min(Math.abs(target - cover.current), speed * dt);
-      const moving = Math.abs(target - cover.current) > 0.001;
+      const hoverTarget = st.hover ? 1 : 0;
+      fx.current.hover += (hoverTarget - fx.current.hover) * Math.min(1, dt * 10);
+      const gulping = now / 1000 - fx.current.gulpAt < 1.6;
+      const moving = Math.abs(target - cover.current) > 0.001 || Math.abs(hoverTarget - fx.current.hover) > 0.01 || gulping;
       // Full rate while flowing, 30 fps for the idle wobble.
       if (!moving && now - lastDraw < 33) return;
       lastDraw = now;
-      draw(canvas, st, cover.current, now / 1000);
+      draw(canvas, st, cover.current, now / 1000, fx.current.hover, now / 1000 - fx.current.gulpAt);
     };
     frame = requestAnimationFrame(tick);
     return () => {
@@ -127,7 +146,7 @@ export function MeldView() {
   return <canvas ref={canvasRef} className="meld-canvas" />;
 }
 
-function draw(canvas: HTMLCanvasElement, st: MeldState, c: number, t: number) {
+function draw(canvas: HTMLCanvasElement, st: MeldState, c: number, t: number, hover = 0, sinceGulp = 99) {
   const dpr = window.devicePixelRatio || 1;
   const W = window.innerWidth;
   const H = window.innerHeight;
@@ -159,7 +178,12 @@ function draw(canvas: HTMLCanvasElement, st: MeldState, c: number, t: number) {
     // The neck: a thick bulge around the head so the rim melts into it.
     const neck = ease * 30 * Math.exp(-((d / 62) ** 2)) + ease * 8 * Math.exp(-((d / 150) ** 2));
     const base = 8 + wobble;
-    thick.push(Math.max(0, front * (base + bead) + neck));
+    // Hover: the rim swells and breathes, ready to swallow the window.
+    const swell = hover * (4 + 2.5 * Math.sin(t * 9 - d * 0.02));
+    // Gulp: a wave of goo races round the stack from the head.
+    const reach = sinceGulp * 1400;
+    const gulp = sinceGulp < 1.6 ? 12 * Math.exp(-(((d - reach) / 70) ** 2)) * (1 - sinceGulp / 1.6) + 10 * Math.exp(-((sinceGulp / 0.25) ** 2)) * Math.exp(-((d / 120) ** 2)) : 0;
+    thick.push(Math.max(0, front * (base + bead + swell + gulp) + neck));
     outer.push(f.at(s));
   }
   const band = (k: number) => {
@@ -175,7 +199,7 @@ function draw(canvas: HTMLCanvasElement, st: MeldState, c: number, t: number) {
   // Body with a soft glow.
   ctx.save();
   ctx.shadowColor = pal.glow;
-  ctx.shadowBlur = 20;
+  ctx.shadowBlur = 20 + hover * 18 + (sinceGulp < 0.8 ? 16 * (1 - sinceGulp / 0.8) : 0);
   ctx.fillStyle = pal.body;
   band(1);
   ctx.fill();

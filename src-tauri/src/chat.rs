@@ -315,7 +315,7 @@ async fn stream_reply(
     let response = client
         .post(CHAT_URL)
         .bearer_auth(&settings.api_key)
-        .header("user-agent", "Sidekix/0.9.2")
+        .header("user-agent", "Sidekix/0.9.3")
         .json(&body)
         .send()
         .await

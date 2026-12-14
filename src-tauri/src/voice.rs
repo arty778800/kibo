@@ -62,7 +62,7 @@ pub async fn transcribe(app: tauri::AppHandle, audio_base64: String, mime: Strin
     let response = client()?
         .post(STT_URL)
         .bearer_auth(&settings.api_key)
-        .header("user-agent", "Sidekix/0.9.2")
+        .header("user-agent", "Sidekix/0.9.3")
         .multipart(form)
         .send()
         .await
@@ -106,7 +106,7 @@ pub async fn speak(app: tauri::AppHandle, text: String) -> Result<String, String
     let response = client()?
         .post(TTS_URL)
         .bearer_auth(&settings.api_key)
-        .header("user-agent", "Sidekix/0.9.2")
+        .header("user-agent", "Sidekix/0.9.3")
         .json(&serde_json::json!({
             "text": spoken,
             "voice_id": settings.voice_id,

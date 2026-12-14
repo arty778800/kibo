@@ -216,6 +216,8 @@ export default function App() {
     lost: (hwnd: number) => void;
     gone: (hwnd: number) => void;
     title: (hwnd: number, title: string) => void;
+    stackAdd: (target: { hwnd: number; title: string; process: string }) => void;
+    stackRemove: (hwnd: number) => void;
   } | null>(null);
   const tabIdsRef = useRef<string[]>(["t1"]);
   const activeTabRef = useRef("t1");
@@ -791,6 +793,20 @@ export default function App() {
   }
 
   latchApi.current = {
+    stackAdd: (target) => {
+      if (!chainRef.current.length || chainRef.current.some((item) => item.hwnd === target.hwnd)) return;
+      const next = [...chainRef.current, { hwnd: target.hwnd, title: target.title, process: target.process, readAt: 0 }];
+      writeChain(next);
+      squish();
+      toast(`Stacked ${shortTitle(target.title, 26)} · ${next.length} windows`);
+      void readChainItem(target.hwnd);
+    },
+    stackRemove: (hwnd) => {
+      if (hwnd === anchorRef.current || !chainRef.current.some((item) => item.hwnd === hwnd)) return;
+      const item = chainRef.current.find((entry) => entry.hwnd === hwnd);
+      writeChain(chainRef.current.filter((entry) => entry.hwnd !== hwnd));
+      toast(`Unstacked ${shortTitle(item?.title ?? "window", 26)}`);
+    },
     drop: onLatchDrop,
     lost: (hwnd) => {
       const rest = chainRef.current.filter((item) => item.hwnd !== hwnd);
@@ -1346,6 +1362,9 @@ export default function App() {
     });
     track(listen<number>("latch-lost", (event) => latchApi.current?.lost(event.payload)));
     track(listen<number>("latch-gone", (event) => latchApi.current?.gone(event.payload)));
+    // v0.9.3: a window dragged onto the melded window joins the stack; dragged out, it leaves.
+    track(listen<{ hwnd: number; title: string; process: string }>("latch-stack-add", (event) => latchApi.current?.stackAdd(event.payload)));
+    track(listen<number>("latch-stack-remove", (event) => latchApi.current?.stackRemove(event.payload)));
     track(listen<{ hwnd: number; title: string }>("latch-title", (event) => latchApi.current?.title(event.payload.hwnd, event.payload.title)));
     track(listen<PageLayout>("orb-layout", (event) => applyPageLayout(event.payload)));
     track(listen<MediaInfo | null>("media", (event) => setMedia((m) => ({ info: event.payload, stamp: m.stamp + 1 }))));

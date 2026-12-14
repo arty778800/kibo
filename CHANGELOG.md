@@ -2,6 +2,12 @@
 
 All notable changes to Sidekix. Versions follow the app version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
 
+## [0.9.3] - 2026-12-14
+
+- **Drag windows onto the melded window to stack them.** With a companion melded into a window, drag any other window by its title bar onto it and let go: it joins the context chain and snaps into a cascaded stack behind the melded window, the goo rim gulps and the count badge goes up. While a window is dragged over the stack, the rim swells to show it will take it. Drag a stacked window back out of the stack to take it out of the chain. The stack follows the melded window when it moves or resizes.
+- **The rim wraps the whole stack.** The goo now runs around the melded window and every window stacked behind it, not just the melded one.
+- Shift-drop and **+ Add window** still add windows to the chain.
+
 ## [0.9.2] - 2026-12-14
 
 - **Melt-in snap to window.** Drag a companion next to an app window and drop it: it squishes, then melts into the window, flowing into a goo rim along the border in the companion's colours with a small blob head and peeking ^^ eyes on the edge. The rim follows the window as it moves or resizes. Pull the blob out to un-meld and let go.
