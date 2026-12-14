@@ -144,8 +144,10 @@ pub(crate) fn sanitize(messages: Vec<IncomingMessage>) -> Result<Vec<Outgoing>, 
         if content.is_empty() && image.is_none() {
             continue;
         }
-        if content.chars().count() > 8_000 {
-            return Err("A message is too long (max 8000 characters).".into());
+        // v0.9.1: a question asked while stuck to windows carries their content (the page caps
+        // it at about 24k tokens), so the ceiling sits well above that.
+        if content.chars().count() > 120_000 {
+            return Err("A message is too long (max 120,000 characters).".into());
         }
         out.push(Outgoing {
             role: role.to_string(),
