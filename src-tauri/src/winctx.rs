@@ -64,7 +64,62 @@ pub fn encode_jpeg(image: image::RgbaImage) -> Result<(String, u32, u32), String
 }
 
 #[cfg(target_os = "windows")]
-pub use imp::{capture_area, current_target, describe, frame_rect, front_target_skipping, last_target, shoot, start_watch, usable_target};
+pub use imp::{alive, app_windows, browser_url_of, capture_area, current_target, describe, exists, frame_rect, front_target_skipping, last_target, shoot, start_watch, title, usable_target, window_text};
+
+#[cfg(not(target_os = "windows"))]
+pub fn app_windows() -> Vec<(isize, (i32, i32, i32, i32))> {
+    Vec::new()
+}
+#[cfg(not(target_os = "windows"))]
+pub fn alive(_hwnd: isize) -> bool {
+    false
+}
+#[cfg(not(target_os = "windows"))]
+pub fn exists(_hwnd: isize) -> bool {
+    false
+}
+#[cfg(not(target_os = "windows"))]
+pub fn title(_hwnd: isize) -> String {
+    String::new()
+}
+#[cfg(not(target_os = "windows"))]
+pub fn window_text(_hwnd: isize, _max: usize) -> Option<String> {
+    None
+}
+#[cfg(not(target_os = "windows"))]
+pub fn browser_url_of(_hwnd: isize) -> Option<String> {
+    None
+}
+
+/// v0.9.1: squeeze UI Automation text: trim lines, drop empty runs, cap at `max` characters.
+pub fn tidy_text(raw: &str, max: usize) -> String {
+    let mut out = String::new();
+    let mut blank = 0;
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            blank += 1;
+            if blank > 1 {
+                continue;
+            }
+        } else {
+            blank = 0;
+        }
+        out.push_str(line);
+        out.push('\n');
+        if out.len() >= max {
+            break;
+        }
+    }
+    if out.len() > max {
+        let mut cut = max;
+        while !out.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        out.truncate(cut);
+    }
+    out.trim().to_string()
+}
 
 #[cfg(not(target_os = "windows"))]
 pub fn start_watch() {}
@@ -434,6 +489,117 @@ mod imp {
             let value = pattern.CurrentValue().ok()?.to_string();
             let value = value.trim().to_string();
             (!value.is_empty() && value.len() < 2048).then_some(value)
+        }
+    }
+
+    // ---- v0.9.1 snap to window -------------------------------------------------------------
+
+    /// Real app windows in z-order (front first) with their visible frames.
+    pub fn app_windows() -> Vec<(isize, (i32, i32, i32, i32))> {
+        use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GWL_EXSTYLE, GetTopWindow, GetWindow, GetWindowLongW, WS_EX_TOOLWINDOW};
+        let mut out = Vec::new();
+        let Ok(mut window) = (unsafe { GetTopWindow(None) }) else { return out };
+        for _ in 0..800 {
+            if !window.0.is_null() && usable(window) && !is_ours(window) && !is_shell(window) && !title_of(window).is_empty() {
+                let ex = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
+                if ex & WS_EX_TOOLWINDOW.0 == 0 {
+                    if let Some(rect) = frame_rect(window.0 as isize) {
+                        out.push((window.0 as isize, rect));
+                    }
+                }
+            }
+            match unsafe { GetWindow(window, GW_HWNDNEXT) } {
+                Ok(next) if !next.0.is_null() => window = next,
+                _ => break,
+            }
+        }
+        out
+    }
+
+    /// Visible, not minimized, not cloaked.
+    pub fn alive(raw: isize) -> bool {
+        raw != 0 && usable(hwnd(raw))
+    }
+
+    /// The window still exists (it may be minimized).
+    pub fn exists(raw: isize) -> bool {
+        raw != 0 && unsafe { IsWindow(Some(hwnd(raw))).as_bool() }
+    }
+
+    pub fn title(raw: isize) -> String {
+        title_of(hwnd(raw))
+    }
+
+    pub fn browser_url_of(raw: isize) -> Option<String> {
+        if is_browser(&process_of(hwnd(raw))) { browser_url(raw) } else { None }
+    }
+
+    /// The window's text through UI Automation (a document's TextPattern first, then the names
+    /// of its text elements), on its own thread with a deadline.
+    pub fn window_text(raw: isize, max: usize) -> Option<String> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_text(raw, max));
+        });
+        rx.recv_timeout(Duration::from_millis(3500)).ok().flatten()
+    }
+
+    fn read_text(raw: isize, max: usize) -> Option<String> {
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+        use windows::Win32::System::Variant::VARIANT;
+        use windows::Win32::UI::Accessibility::{
+            CUIAutomation, IUIAutomation, IUIAutomationTextPattern, TreeScope_Descendants, UIA_ControlTypePropertyId,
+            UIA_DocumentControlTypeId, UIA_TextControlTypeId, UIA_TextPatternId,
+        };
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let root = uia.ElementFromHandle(hwnd(raw)).ok()?;
+            let mut best = String::new();
+            if let Ok(cond) = uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_DocumentControlTypeId.0)) {
+                if let Ok(docs) = root.FindAll(TreeScope_Descendants, &cond) {
+                    let n = docs.Length().unwrap_or(0);
+                    for i in 0..n.min(8) {
+                        let Ok(doc) = docs.GetElement(i) else { continue };
+                        let Ok(pattern) = doc.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) else { continue };
+                        let Ok(range) = pattern.DocumentRange() else { continue };
+                        if let Ok(text) = range.GetText(max as i32) {
+                            let text = text.to_string();
+                            if text.trim().len() > best.trim().len() {
+                                best = text;
+                            }
+                        }
+                    }
+                }
+            }
+            if best.trim().len() < 200 {
+                // Fallback: the names of the window's text elements, in tree order.
+                if let Ok(cond) = uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_TextControlTypeId.0)) {
+                    if let Ok(items) = root.FindAll(TreeScope_Descendants, &cond) {
+                        let n = items.Length().unwrap_or(0);
+                        let mut joined = String::new();
+                        for i in 0..n.min(4000) {
+                            let Ok(item) = items.GetElement(i) else { continue };
+                            let Ok(name) = item.CurrentName() else { continue };
+                            let name = name.to_string();
+                            let name = name.trim();
+                            if name.is_empty() {
+                                continue;
+                            }
+                            joined.push_str(name);
+                            joined.push('\n');
+                            if joined.len() > max {
+                                break;
+                            }
+                        }
+                        if joined.trim().len() > best.trim().len() {
+                            best = joined;
+                        }
+                    }
+                }
+            }
+            let text = super::tidy_text(&best, max);
+            (!text.is_empty()).then_some(text)
         }
     }
 

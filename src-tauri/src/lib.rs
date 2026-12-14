@@ -17,6 +17,7 @@ mod files;
 mod fullscreen;
 mod help;
 mod history;
+mod latch;
 mod layout;
 mod mcp;
 mod media;
@@ -283,6 +284,14 @@ pub fn run() {
             tip::tip_current,
             tip::tip_hide,
             tip::tip_place,
+            latch::latch_probe,
+            latch::latch_preview_off,
+            latch::latch_attach,
+            latch::latch_detach,
+            latch::latch_hold,
+            latch::latch_watch,
+            latch::latch_next_target,
+            latch::latch_read,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sidekix");

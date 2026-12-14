@@ -80,6 +80,39 @@ let inFlight = false;
 let sent = { x: NaN, y: NaN };
 let moved = false;
 let restFrames = 0;
+/** v0.9.1 snap to window: hooks the page registers, and whether the companion is stuck to a window. */
+export interface LatchHooks {
+  /** A drag started. */
+  start: () => void;
+  /** Every few drag frames: outline the window a drop would stick to. */
+  hover: () => void;
+  /** The drag ended. Resolves true when the companion stuck to a window (no toss, no gravity). */
+  drop: () => Promise<boolean>;
+}
+let latchHooks: LatchHooks | null = null;
+let latched = false;
+let dragFrames = 0;
+
+export function setLatchHooks(hooks: LatchHooks | null) {
+  latchHooks = hooks;
+}
+
+/** While latched, gravity, walking and flying leave the companion alone; Rust moves it. */
+export function setLatched(on: boolean) {
+  latched = on;
+  if (on) {
+    cancelWalk();
+    if (phase === "fly" || phase === "cruise") {
+      cruise = null;
+      finish(false);
+    }
+  }
+}
+
+export function isLatched() {
+  return latched;
+}
+
 /** A stroll along the floor (walking companions): target x and how it ends. */
 let walk: { target: number; speed: number; done: (walked: boolean) => void } | null = null;
 
@@ -113,7 +146,7 @@ export function setOrbMode(isOrb: boolean) {
  * (a drag, the chat opening, motion turned off) or could not move.
  */
 export async function walkBy(distance: number): Promise<boolean> {
-  if (!enabled || !orbMode || phase !== "rest") return false;
+  if (latched || !enabled || !orbMode || phase !== "rest") return false;
   let b: Bounds;
   try {
     b = await invoke<Bounds>("orb_bounds");
@@ -181,6 +214,8 @@ export function startDrag(): boolean {
   phase = "drag";
   motionFx.moving = true;
   samples = [];
+  dragFrames = 0;
+  latchHooks?.start();
   void (async () => {
     try {
       const [b, cursor] = await Promise.all([
@@ -203,7 +238,7 @@ export function startDrag(): boolean {
 
 /** Let gravity bring the orb down onto the work-area bottom. */
 export async function settle() {
-  if (!enabled || !orbMode || phase !== "rest") return;
+  if (latched || !enabled || !orbMode || phase !== "rest") return;
   try {
     bounds = await invoke<Bounds>("orb_bounds");
   } catch {
@@ -269,6 +304,8 @@ function dragFrame(now: number) {
       const v = velocity();
       motionFx.vx = v.x / s;
       motionFx.vy = v.y / s;
+      dragFrames += 1;
+      if (step.down && latchHooks && dragFrames % 6 === 0) latchHooks.hover();
       if (!step.down) release();
     })
     .catch(() => release())
@@ -295,6 +332,27 @@ function release() {
   const speed = Math.hypot(v.x, v.y);
   const k = speed > max ? max / speed : 1;
   vel = stale ? { x: 0, y: 0 } : { x: v.x * k, y: v.y * k };
+  if (latchHooks) {
+    // Ask whether the drop lands next to a window before tossing.
+    const hooks = latchHooks;
+    stop();
+    phase = "rest";
+    motionFx.moving = false;
+    void hooks
+      .drop()
+      .catch(() => false)
+      .then((stuck) => {
+        if (stuck) {
+          motionFx.kick += 0.9;
+          finish(false);
+        } else if (enabled && phase === "rest") {
+          startFlying();
+        } else {
+          finish(false);
+        }
+      });
+    return;
+  }
   if (!enabled) {
     finish(false);
     return;
@@ -523,6 +581,7 @@ function beginCruiseLoop() {
  */
 export async function setFlyerMode(want: "off" | "idle" | "busy") {
   flyerWanted = want;
+  if (latched && want !== "off") return;
   if (want === "off") {
     if (phase === "cruise") {
       cruise = null;

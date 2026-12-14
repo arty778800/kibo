@@ -5,6 +5,8 @@ interface RadialMenuProps {
   onAction: (id: string) => void;
   /** Pointer or focus on "Analyze window": outline the window it would capture. */
   onPreview?: (on: boolean) => void;
+  /** v0.9.1: extra items (the snap-to-window actions while stuck to a window). */
+  extra?: { id: string; label: string }[];
 }
 
 const ACTIONS = [
@@ -15,11 +17,12 @@ const ACTIONS = [
   { id: "settings", label: "Settings" },
 ];
 
-export function RadialMenu({ onAction, onPreview }: RadialMenuProps) {
+export function RadialMenu({ onAction, onPreview, extra }: RadialMenuProps) {
+  const items = extra?.length ? [...ACTIONS, ...extra] : ACTIONS;
   return (
     <div className="radial" role="menu" aria-label="Sidekix actions">
-      {ACTIONS.map((action, index) => {
-        const angle = (-90 + index * (360 / ACTIONS.length)) * (Math.PI / 180);
+      {items.map((action, index) => {
+        const angle = (-90 + index * (360 / items.length)) * (Math.PI / 180);
         const radius = 165;
         const x = Math.cos(angle) * radius;
         const y = Math.sin(angle) * radius;

@@ -2,6 +2,12 @@
 
 All notable changes to Sidekix. Versions follow the app version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
 
+## [0.9.1] - 2026-12-13
+
+- **Snap to window.** Drag a companion next to an app window and drop it: it suckers onto the window's left or right edge with a squish, follows the window as it moves or resizes, and lets go when the window closes or you drag it away. While dragging, the window it would stick to is outlined.
+- **Live window context.** A stuck companion reads its window right away (page or document text through UI Automation; a picture of the window when there's little text and window analysis is allowed), so questions are answered about that window with no snipping or pasting. The content is read again when the window's title changes, when it's older than 90 seconds, or on **Refresh**.
+- **Context chain.** Hold Shift (or Ctrl) while dropping onto another window, or choose **+ Add window** in the right-click menu or the chat, to stack more windows. A badge on the companion shows the count; the chat lists the windows with remove buttons, **Refresh** and **Unstick**. The chain is a rolling window capped at about 24k tokens of window content, with the oldest window trimmed first.
+
 ## [0.9.0] - 2026-12-12
 
 The first public release of **Sidekix**, a live 3D voice companion for the Windows desktop, powered by the Grok API.

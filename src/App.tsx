@@ -73,7 +73,22 @@ import {
 } from "./trayTypes";
 import { Wizard } from "./Wizard";
 import { playMp3, startMic, stopMic } from "./voice";
-import { setCompanionMotion, setOrbMode } from "./companion";
+import { setCompanionMotion, setLatched, setLatchHooks, setOrbMode, settle } from "./companion";
+import {
+  buildChainContext,
+  latchAttach,
+  latchDetach,
+  latchHold,
+  latchNextTarget,
+  latchPreviewOff,
+  latchProbe,
+  latchRead,
+  latchWatch,
+  shortTitle,
+  STALE_MS,
+  type ChainItem,
+} from "./latch";
+import { LatchStrip } from "./LatchStrip";
 
 type Mode = "orb" | "chat" | "menu";
 
@@ -186,6 +201,18 @@ export default function App() {
   const [tabIds, setTabIds] = useState<string[]>(["t1"]);
   const [activeTab, setActiveTab] = useState("t1");
   const [tabTick, setTabTick] = useState(0);
+  // v0.9.1 snap to window: the windows this companion is stuck to (oldest first) and its anchor.
+  const [chain, setChainState] = useState<ChainItem[]>([]);
+  const chainRef = useRef<ChainItem[]>([]);
+  const anchorRef = useRef(0);
+  const readsRef = useRef(new Map<number, Promise<void>>());
+  const titleTimers = useRef(new Map<number, number>());
+  const latchApi = useRef<{
+    drop: () => Promise<boolean>;
+    lost: (hwnd: number) => void;
+    gone: (hwnd: number) => void;
+    title: (hwnd: number, title: string) => void;
+  } | null>(null);
   const tabIdsRef = useRef<string[]>(["t1"]);
   const activeTabRef = useRef("t1");
   const tabStore = useRef(new Map<string, UiMessage[]>());
@@ -616,6 +643,166 @@ export default function App() {
     return text.length > 22 ? `${text.slice(0, 21)}…` : text;
   }
 
+  // ---- v0.9.1 snap to window + context chain ----------------------------------------------
+
+  function writeChain(next: ChainItem[]) {
+    chainRef.current = next;
+    setChainState(next);
+    setLatched(next.length > 0);
+    document.documentElement.classList.toggle("is-latched", next.length > 0);
+    void latchWatch(next.map((item) => item.hwnd)).catch(() => undefined);
+  }
+
+  function patchChain(hwnd: number, patch: Partial<ChainItem>) {
+    if (!chainRef.current.some((item) => item.hwnd === hwnd)) return;
+    writeChain(chainRef.current.map((item) => (item.hwnd === hwnd ? { ...item, ...patch } : item)));
+  }
+
+  /** Read (or re-read) one window in the chain. Concurrent asks share one read. */
+  function readChainItem(hwnd: number): Promise<void> {
+    const running = readsRef.current.get(hwnd);
+    if (running) return running;
+    patchChain(hwnd, { reading: true, error: undefined });
+    const job = latchRead(hwnd)
+      .then((read) => {
+        patchChain(hwnd, {
+          title: read.title || undefined,
+          process: read.process,
+          url: read.url,
+          text: read.text,
+          imageDataUrl: read.imageDataUrl,
+          readAt: Date.now(),
+          dirty: false,
+          reading: false,
+        });
+      })
+      .catch((err: unknown) => patchChain(hwnd, { reading: false, error: errorText(err), readAt: Date.now() }))
+      .finally(() => readsRef.current.delete(hwnd));
+    readsRef.current.set(hwnd, job);
+    return job;
+  }
+
+  /** Before a question: re-read windows whose title changed or whose content is old. */
+  async function freshenChain() {
+    const now = Date.now();
+    const stale = chainRef.current.filter((item) => item.dirty || !item.readAt || now - item.readAt > STALE_MS);
+    const waits = [...stale.map((item) => readChainItem(item.hwnd)), ...readsRef.current.values()];
+    if (!waits.length) return;
+    step("latch", `Reading ${chainRef.current.length > 1 ? `${chainRef.current.length} stuck windows` : "the stuck window"}`);
+    await Promise.race([Promise.all(waits), new Promise((resolve) => window.setTimeout(resolve, 6000))]);
+  }
+
+  /** The suction-cup squish when the companion sticks to a window. */
+  function squish() {
+    const root = document.documentElement;
+    root.classList.remove("latch-squish");
+    void root.offsetWidth;
+    root.classList.add("latch-squish");
+    window.setTimeout(() => root.classList.remove("latch-squish"), 720);
+  }
+
+  async function unstick(opts?: { quiet?: boolean; fall?: boolean }) {
+    anchorRef.current = 0;
+    await latchDetach().catch(() => undefined);
+    writeChain([]);
+    if (!opts?.quiet) toast("Unstuck");
+    if (opts?.fall !== false) void settle();
+  }
+
+  async function removeFromChain(hwnd: number) {
+    const next = chainRef.current.filter((item) => item.hwnd !== hwnd);
+    if (!next.length) return unstick();
+    writeChain(next);
+    if (hwnd === anchorRef.current) {
+      const anchor = next[next.length - 1];
+      anchorRef.current = anchor.hwnd;
+      await latchAttach(anchor.hwnd, "right", 0.5).catch(() => undefined);
+      squish();
+    }
+  }
+
+  /** "+ Add window": the last window used (or the front-most) that isn't in the chain yet. */
+  async function addNextWindow() {
+    if (!chainRef.current.length) {
+      toast("Drag me next to a window first.");
+      return;
+    }
+    const target = await latchNextTarget(chainRef.current.map((item) => item.hwnd)).catch(() => null);
+    if (!target) {
+      toast("No other window to add.");
+      return;
+    }
+    const next = [...chainRef.current, { hwnd: target.hwnd, title: target.title, process: target.process, readAt: 0 }];
+    writeChain(next);
+    squish();
+    toast(`Added ${shortTitle(target.title, 26)} · ${next.length} windows`);
+    void readChainItem(target.hwnd);
+  }
+
+  function refreshChain() {
+    for (const item of chainRef.current) void readChainItem(item.hwnd);
+    toast("Refreshing window context");
+  }
+
+  /** A drag ended: stick to the window next to the drop, add it with Shift, or let go. */
+  async function onLatchDrop(): Promise<boolean> {
+    await latchPreviewOff().catch(() => undefined);
+    const hit = await latchProbe(false).catch(() => null);
+    const current = chainRef.current;
+    if (!hit) {
+      if (current.length) await unstick({ fall: false });
+      return false;
+    }
+    const existing = current.some((item) => item.hwnd === hit.hwnd);
+    const fresh: ChainItem = { hwnd: hit.hwnd, title: hit.title, process: hit.process, readAt: 0 };
+    const next = existing ? current : hit.add && current.length ? [...current, fresh] : [fresh];
+    try {
+      await latchAttach(hit.hwnd, hit.side, hit.frac);
+    } catch (err) {
+      toast(errorText(err));
+      if (current.length) await unstick({ quiet: true, fall: false });
+      return false;
+    }
+    anchorRef.current = hit.hwnd;
+    writeChain(next);
+    squish();
+    if (!existing) {
+      toast(next.length > 1 ? `Added ${shortTitle(hit.title, 26)} · ${next.length} windows` : `Stuck to ${shortTitle(hit.title, 30)}`);
+      void readChainItem(hit.hwnd);
+    }
+    return true;
+  }
+
+  latchApi.current = {
+    drop: onLatchDrop,
+    lost: (hwnd) => {
+      const rest = chainRef.current.filter((item) => item.hwnd !== hwnd);
+      if (!rest.length) {
+        anchorRef.current = 0;
+        writeChain([]);
+        toast("The window closed, so I let go.");
+        void settle();
+        return;
+      }
+      writeChain(rest);
+      const anchor = rest[rest.length - 1];
+      anchorRef.current = anchor.hwnd;
+      void latchAttach(anchor.hwnd, "right", 0.5).then(squish).catch(() => undefined);
+    },
+    gone: (hwnd) => {
+      if (chainRef.current.some((item) => item.hwnd === hwnd)) writeChain(chainRef.current.filter((item) => item.hwnd !== hwnd));
+    },
+    title: (hwnd, title) => {
+      patchChain(hwnd, { title, dirty: true });
+      // A new page or document in that window: read it again shortly (after it loads).
+      window.clearTimeout(titleTimers.current.get(hwnd));
+      titleTimers.current.set(
+        hwnd,
+        window.setTimeout(() => void readChainItem(hwnd), 1200),
+      );
+    },
+  };
+
   async function sendText(
     text: string,
     image?: string | null,
@@ -629,7 +816,7 @@ export default function App() {
     setNotice("");
     // v0.8.20: a short spoken or typed command ("snip", "pause", "summarize the highlighted") runs
     // its action through the registry. An action that says no (false) falls through to Grok.
-    const hit = picture || extra ? null : matchAction(content);
+    const hit = picture || extra || chainRef.current.length ? null : matchAction(content);
     if (hit && (await runAction(hit.id, hit.arg, content))) {
       setDraft("");
       return;
@@ -647,10 +834,18 @@ export default function App() {
         content: message.apiContent ?? message.content,
         imageDataUrl: message.shotTitle ? message.imageDataUrl : undefined,
       }));
+    // v0.9.1: stuck to windows, the question goes with their live content (not stored in the
+    // thread, so follow-ups always get the current content instead of piling up old copies).
+    let chainCtx: ReturnType<typeof buildChainContext> | null = null;
+    if (!picture && !extra && chainRef.current.length) {
+      busyRef.current = true;
+      await freshenChain();
+      chainCtx = buildChainContext(chainRef.current);
+    }
     const user: ChatMessage = {
       role: "user",
-      content: extra?.apiContent ?? content,
-      imageDataUrl: picture || undefined,
+      content: chainCtx ? `${chainCtx.text}\n\nMy question: ${content}` : (extra?.apiContent ?? content),
+      imageDataUrl: picture || chainCtx?.image || undefined,
     };
     const next = [...prior, user].slice(-24);
     writeTab(tid, [
@@ -1120,6 +1315,17 @@ export default function App() {
       });
     };
     track(listen<string>("presence", (event) => setAway(event.payload === "out")));
+    // v0.9.1 snap to window.
+    setLatchHooks({
+      start: () => {
+        if (chainRef.current.length) void latchHold(true).catch(() => undefined);
+      },
+      hover: () => void latchProbe(true).catch(() => undefined),
+      drop: () => latchApi.current?.drop() ?? Promise.resolve(false),
+    });
+    track(listen<number>("latch-lost", (event) => latchApi.current?.lost(event.payload)));
+    track(listen<number>("latch-gone", (event) => latchApi.current?.gone(event.payload)));
+    track(listen<{ hwnd: number; title: string }>("latch-title", (event) => latchApi.current?.title(event.payload.hwnd, event.payload.title)));
     track(listen<PageLayout>("orb-layout", (event) => applyPageLayout(event.payload)));
     track(listen<MediaInfo | null>("media", (event) => setMedia((m) => ({ info: event.payload, stamp: m.stamp + 1 }))));
     void getMedia()
@@ -1346,6 +1552,16 @@ export default function App() {
   keepOpen.current = busy || listening || speaking || wizard || draft.trim().length > 0;
 
   function onMenuAction(id: string) {
+    if (id === "latch-add") {
+      void show("orb");
+      void addNextWindow();
+      return;
+    }
+    if (id === "latch-detach") {
+      void show("orb");
+      void unstick();
+      return;
+    }
     void runAction(id);
   }
 
@@ -1407,7 +1623,24 @@ export default function App() {
         onMenu={() => void show(mode === "menu" ? "orb" : "menu")}
       />
       {launchFace && mode === "orb" && characterById(skin).type === "builtin" && <LaunchFace onDone={() => setLaunchFace(false)} />}
-      {mode === "menu" && <RadialMenu onAction={onMenuAction} onPreview={preview} />}
+      {chain.length > 0 && mode === "orb" && (
+        <button
+          type="button"
+          className="latch-badge"
+          title={`Stuck to ${chain.length} window${chain.length === 1 ? "" : "s"}: ${chain.map((item) => shortTitle(item.title, 40)).join(", ")}`}
+          aria-label={`Context chain: ${chain.length} window${chain.length === 1 ? "" : "s"}. Open chat`}
+          onClick={() => void show("chat")}
+        >
+          {chain.length}
+        </button>
+      )}
+      {mode === "menu" && (
+        <RadialMenu
+          onAction={onMenuAction}
+          onPreview={preview}
+          extra={chain.length ? [{ id: "latch-add", label: "+ Add window" }, { id: "latch-detach", label: "Unstick" }] : undefined}
+        />
+      )}
       {mode === "chat" && (
         <ChatPopover
           talkHint={talkHint}
@@ -1481,6 +1714,15 @@ export default function App() {
           ) : (
             <>
             {media.info && <MediaCard media={media.info} stamp={media.stamp} />}
+            {chain.length > 0 && (
+              <LatchStrip
+                chain={chain}
+                onRemove={(hwnd) => void removeFromChain(hwnd)}
+                onAdd={() => void addNextWindow()}
+                onRefresh={refreshChain}
+                onDetach={() => void unstick()}
+              />
+            )}
             <ChatPanel
               messages={messages}
               draft={draft}

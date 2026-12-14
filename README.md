@@ -8,7 +8,7 @@
 
 Hold **Right Shift** anywhere and just talk. No tabs. No copy-pasting. No losing your place.
 
-### [⬇️ Download Sidekix v0.9.0 for Windows](https://github.com/arty778800/sidekix/releases/latest)
+### [⬇️ Download Sidekix v0.9.1 for Windows](https://github.com/arty778800/sidekix/releases/latest)
 
 <sub>Windows 10 / 11 (64-bit) · 3.6 MB installer · no admin prompt · bring your own xAI API key</sub>
 
@@ -23,6 +23,7 @@ Hold **Right Shift** anywhere and just talk. No tabs. No copy-pasting. No losing
 - 🎙️ **Hold Right Shift anywhere to talk.** Sidekix listens only while the key is held, and Grok answers out loud with xAI text-to-speech. No wake word, no window switching. A quick tap still types a capital letter.
 - 🪽 **5 original live 3D companions.** **Art** (the flagship winged celestial spirit with a glowing starlight core, halo ring and orbiting spark), **Grok Bot**, **Tama**, **Ditto** and **Droid**, rendered natively in WebGL2 with real-time mood and voice animation. Toss one across the screen and it curls into a ball, rolls and bounces.
 - 👀 **Sees what you see.** Hold **Ctrl+Shift** and circle anything on screen, or highlight text in any app for instant *Explain, Summarize, Translate or Rewrite*.
+- 🧲 **Snap to window + context chain (new in v0.9.1).** Drag a companion next to any app window and it suckers onto the edge, follows the window as it moves, and reads it (page or document text through UI Automation, or a picture when there's no text). Ask anything and it answers about that window, with no snipping or pasting. Hold **Shift** while dropping it on another window, or pick **+ Add window**, to stack more windows into one rolling context chain; a badge shows how many are attached, and the oldest content is dropped first when the budget fills.
 - 🗂️ **Per-chat workspaces and a fanning Doc Tray.** Every conversation keeps its own files, snips, outputs and native Windows actions. Hover a stack and the cards fan out.
 - ⚡ **1-click per-user Windows install.** A lightweight native Rust + Tauri 2 app: 3.6 MB installer, no admin prompt, and WebView2 is handled automatically.
 
@@ -30,7 +31,7 @@ Hold **Right Shift** anywhere and just talk. No tabs. No copy-pasting. No losing
 
 ## 🚀 Install in 3 steps
 
-1. **Download** [`Sidekix_0.9.0_x64-setup.exe`](https://github.com/arty778800/sidekix/releases/latest).
+1. **Download** [`Sidekix_0.9.1_x64-setup.exe`](https://github.com/arty778800/sidekix/releases/latest).
 2. **Double-click it.** It installs just for you, with no admin prompt. If SmartScreen says it protected your PC, click **More info → Run anyway** (the installer isn't code-signed yet).
 3. **Paste your xAI API key** from [console.x.ai](https://console.x.ai) when Sidekix opens, then **hold Right Shift and talk.**
 

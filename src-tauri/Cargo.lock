@@ -2519,40 +2519,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
-name = "sidekix"
-version = "0.9.0"
-dependencies = [
- "base64 0.22.1",
- "futures-util",
- "getrandom 0.3.4",
- "http",
- "image",
- "keyring",
- "pdf-extract",
- "process-wrap",
- "raw-window-handle",
- "reqwest 0.12.28",
- "rmcp",
- "rustls",
- "serde",
- "serde_json",
- "sysinfo",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-dialog",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tokio",
- "window-vibrancy",
- "windows 0.61.3",
- "windows-core 0.61.2",
- "xcap",
- "zip",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4646,6 +4612,40 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "sidekix"
+version = "0.9.1"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "getrandom 0.3.4",
+ "http",
+ "image",
+ "keyring",
+ "pdf-extract",
+ "process-wrap",
+ "raw-window-handle",
+ "reqwest 0.12.28",
+ "rmcp",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-dialog",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tokio",
+ "window-vibrancy",
+ "windows 0.61.3",
+ "windows-core 0.61.2",
+ "xcap",
+ "zip",
+]
 
 [[package]]
 name = "signal-hook-registry"
