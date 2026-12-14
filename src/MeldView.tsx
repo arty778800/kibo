@@ -158,7 +158,7 @@ function draw(canvas: HTMLCanvasElement, st: MeldState, c: number, t: number) {
     const bead = (1 - ease) * 7 * Math.exp(-(((d - (spread - 70)) / 34) ** 2));
     // The neck: a thick bulge around the head so the rim melts into it.
     const neck = ease * 30 * Math.exp(-((d / 62) ** 2)) + ease * 8 * Math.exp(-((d / 150) ** 2));
-    const base = 6.5 + wobble;
+    const base = 8 + wobble;
     thick.push(Math.max(0, front * (base + bead) + neck));
     outer.push(f.at(s));
   }
@@ -175,7 +175,7 @@ function draw(canvas: HTMLCanvasElement, st: MeldState, c: number, t: number) {
   // Body with a soft glow.
   ctx.save();
   ctx.shadowColor = pal.glow;
-  ctx.shadowBlur = 16;
+  ctx.shadowBlur = 20;
   ctx.fillStyle = pal.body;
   band(1);
   ctx.fill();

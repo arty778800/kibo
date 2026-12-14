@@ -708,7 +708,7 @@ export default function App() {
   const meldTimer = useRef(0);
   /** Stick to a window: squish, then melt into its border (the overlay flows in on its own). */
   async function attachTo(hwnd: number, side: "left" | "right", frac: number) {
-    const palette = meldPalette(skinRef.current);
+    const palette = meldPalette(characterById(skinRef.current).id);
     const head = await latchAttach(hwnd, side, frac, palette);
     anchorRef.current = hwnd;
     squish();
