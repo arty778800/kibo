@@ -268,7 +268,16 @@ pub async fn latch_read(app: AppHandle, hwnd: isize) -> Result<WindowRead, Strin
             return Err("That window is gone.".to_string());
         }
         let (title, process) = winctx::describe(hwnd);
-        let text = winctx::window_text(hwnd, MAX_TEXT).unwrap_or_default();
+        let mut text = winctx::window_text(hwnd, MAX_TEXT).unwrap_or_default();
+        if text.len() < PICTURE_BELOW {
+            // Chromium builds its accessibility tree on the first UI Automation query: give it a
+            // moment and read again before falling back to a picture.
+            thread::sleep(Duration::from_millis(900));
+            let again = winctx::window_text(hwnd, MAX_TEXT).unwrap_or_default();
+            if again.len() > text.len() {
+                text = again;
+            }
+        }
         let url = winctx::browser_url_of(hwnd);
         let mut image_data_url = None;
         if text.len() < PICTURE_BELOW && allow_picture && winctx::alive(hwnd) {

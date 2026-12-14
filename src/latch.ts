@@ -64,8 +64,17 @@ export function approxTokens(item: ChainItem) {
   return Math.ceil((item.text?.length ?? 0) / CHARS_PER_TOKEN) + (item.imageDataUrl && !(item.text ?? "").trim() ? 1000 : 0);
 }
 
+/** "Octopus - Wikipedia - Profile 1 - Microsoft Edge" → "Octopus - Wikipedia". */
+export function cleanTitle(title: string) {
+  return title
+    .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
+    .replace(/\s+[-–—]\s+(?:Profile \d+\s+[-–—]\s+)?(?:Microsoft\s*Edge|Google Chrome|Mozilla Firefox|Brave)\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function shortTitle(title: string, max = 34) {
-  const t = title.replace(/\s+/g, " ").trim() || "Window";
+  const t = cleanTitle(title) || "Window";
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
