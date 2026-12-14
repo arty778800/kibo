@@ -18,6 +18,7 @@ mod fullscreen;
 mod help;
 mod history;
 mod latch;
+mod markitdown;
 mod layout;
 mod mcp;
 mod media;
@@ -243,6 +244,7 @@ pub fn run() {
             voice::speak,
             files::read_drop,
             files::file_info,
+            markitdown::doc_to_markdown,
             tools::answer_permission,
             tools::workspace_path,
             perms::permissions_get,

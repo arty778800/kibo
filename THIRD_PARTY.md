@@ -1,5 +1,9 @@
 # Third-party notices
 
+## MarkItDown (`tools/markitdown/`, shipped as `markitdown.exe`)
+
+Microsoft's MarkItDown (MIT license) converts dropped documents to Markdown. Its license text and the libraries packed into the converter are in THIRD_PARTY_NOTICES.md, which ships with the app.
+
 ## Magic UI (`src/components/magicui/`, `src/components/orb/SpectrumBorder.tsx`)
 
 `blur-fade.tsx` and `animated-shiny-text.tsx` are copied unchanged from Magic UI (https://magicui.design, MIT licence); the `shiny-text` keyframes are in `styles.css`. `SpectrumBorder.tsx` is Sidekix's own code that uses the ring-masking technique of Magic UI's Shine Border and Border Beam (MIT).

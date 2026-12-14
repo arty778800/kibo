@@ -63,3 +63,8 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
+
+# MarkItDown sidecar (built by tools/markitdown/build.ps1)
+tools/markitdown/.venv/
+tools/markitdown/build-tmp/
+src-tauri/binaries/markitdown-*

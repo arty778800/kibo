@@ -1,5 +1,5 @@
 import { useEffect, useState, type ButtonHTMLAttributes } from "react";
-import { ArrowUp, Mic, Square, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUp, Mic, Paperclip, Square, Volume2, VolumeX, X } from "lucide-react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { AiViewIcon, ScissorsIcon } from "@hugeicons/core-free-icons";
 import { MicCluster, ShimmerText, VoiceSurface, type VoiceState } from "@/components/orb/VoiceBar";
@@ -30,7 +30,7 @@ interface ComposerProps {
   onStop: () => void;
   onMic: () => void;
   onToggleMute: () => void;
-  onQuick: (id: "snip" | "analyze") => void;
+  onQuick: (id: "snip" | "analyze" | "attach-file") => void;
   preview: PreviewProps;
   onPreview: (on: boolean) => void;
 }
@@ -138,6 +138,16 @@ export function Composer({
           >
             <HugeiconsIcon icon={ScissorsIcon} size={18} />
           </GlassPopoverClose>
+          <button
+            type="button"
+            className="orb-plain cmp-icon"
+            aria-label="Attach a file"
+            title="Attach a file (PDF, Word, Excel and PowerPoint become Markdown)"
+            disabled={busy}
+            onClick={() => onQuick("attach-file")}
+          >
+            <Paperclip size={17} />
+          </button>
           <button
             type="button"
             className="orb-plain cmp-icon"

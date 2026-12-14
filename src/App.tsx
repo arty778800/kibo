@@ -6,6 +6,7 @@ import {
   askGrok,
   answerPermission,
   fileInfo,
+  docToMarkdown,
   type PermissionAsk,
   cancelRequest,
   copySelection,
@@ -91,6 +92,7 @@ import {
   type ChainItem,
 } from "./latch";
 import { LatchStrip } from "./LatchStrip";
+import { buildDocContext, DocChips, type DocChip } from "./DocChips";
 
 type Mode = "orb" | "chat" | "menu";
 
@@ -207,6 +209,14 @@ export default function App() {
   const [tabTick, setTabTick] = useState(0);
   // v0.9.1 snap to window: the windows this companion is stuck to (oldest first) and its anchor.
   const [chain, setChainState] = useState<ChainItem[]>([]);
+  // v0.9.4: documents converted to Markdown by MarkItDown, sent with each question until removed.
+  const [docs, setDocs] = useState<DocChip[]>([]);
+  const docsRef = useRef<DocChip[]>([]);
+  const writeDocs = (next: DocChip[]) => {
+    docsRef.current = next;
+    setDocs(next);
+  };
+  const patchDoc = (id: string, patch: Partial<DocChip>) => writeDocs(docsRef.current.map((doc) => (doc.id === id ? { ...doc, ...patch } : doc)));
   const chainRef = useRef<ChainItem[]>([]);
   const anchorRef = useRef(0);
   const readsRef = useRef(new Map<number, Promise<void>>());
@@ -396,11 +406,32 @@ export default function App() {
    * (v0.8.23) becomes a Context card only: Grok gets its name, path, size and type with each
    * request and reads it with read_file when it needs to. Nothing goes into the message box.
    */
+  /** v0.9.4: a PDF, Office, HTML or CSV file: converted to Markdown with MarkItDown, shown as a chip. */
+  async function attachDoc(path: string, name: string) {
+    const id = newItemId();
+    writeDocs([...docsRef.current.filter((doc) => doc.path !== path), { id, name, path, converting: true }]);
+    dropLog(`converting ${name} to Markdown`);
+    try {
+      const doc = await docToMarkdown(path);
+      patchDoc(id, { converting: false, markdown: doc.markdown, tokens: doc.tokens, truncated: doc.truncated, path: doc.path });
+      toast(`${name}: ~${doc.tokens >= 1000 ? `${(doc.tokens / 1000).toFixed(1)}k` : doc.tokens} tokens of Markdown${doc.truncated ? " (cut to fit)" : ""}`);
+      dropLog(`converted ${name} via ${doc.via}: ~${doc.tokens} tokens`);
+    } catch (err) {
+      const message = errorText(err);
+      patchDoc(id, { converting: false, error: message });
+      dropLog(`could not convert ${name}: ${message}`);
+    }
+  }
+
   async function attachPath(path: string) {
     try {
       const info = await fileInfo(path);
       await show("chat");
       setError(null);
+      if (/\.(pdf|docx|xlsx|pptx|html?|csv)$/i.test(info.name)) {
+        await attachDoc(info.path, info.name);
+        return;
+      }
       if (info.kind === "image") {
         const file = await readDrop(path);
         if (file.kind === "image" && file.imageDataUrl) {
@@ -465,6 +496,7 @@ export default function App() {
   }
 
   function clearContext(tabId = activeTabRef.current) {
+    if (docsRef.current.length) writeDocs([]);
     const current = trayOf(tabId);
     if (current.context.length === 0) {
       toast("This chat has no context to clear.");
@@ -849,7 +881,7 @@ export default function App() {
     setNotice("");
     // v0.8.20: a short spoken or typed command ("snip", "pause", "summarize the highlighted") runs
     // its action through the registry. An action that says no (false) falls through to Grok.
-    const hit = picture || extra || chainRef.current.length ? null : matchAction(content);
+    const hit = picture || extra || chainRef.current.length || docsRef.current.length ? null : matchAction(content);
     if (hit && (await runAction(hit.id, hit.arg, content))) {
       setDraft("");
       return;
@@ -875,9 +907,11 @@ export default function App() {
       await freshenChain();
       chainCtx = buildChainContext(chainRef.current);
     }
+    const docCtx = !extra ? buildDocContext(docsRef.current) : null;
+    const lead = [docCtx, chainCtx?.text].filter(Boolean).join("\n\n");
     const user: ChatMessage = {
       role: "user",
-      content: chainCtx ? `${chainCtx.text}\n\nMy question: ${content}` : (extra?.apiContent ?? content),
+      content: lead ? `${lead}\n\nMy question: ${content}` : (extra?.apiContent ?? content),
       imageDataUrl: picture || chainCtx?.image || undefined,
     };
     const next = [...prior, user].slice(-24);
@@ -1763,6 +1797,7 @@ export default function App() {
           ) : (
             <>
             {media.info && <MediaCard media={media.info} stamp={media.stamp} />}
+            <DocChips docs={docs} onRemove={(id) => writeDocs(docsRef.current.filter((doc) => doc.id !== id))} />
             {chain.length > 0 && (
               <LatchStrip
                 chain={chain}

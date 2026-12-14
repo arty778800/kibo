@@ -2,6 +2,12 @@
 
 All notable changes to Sidekix. Versions follow the app version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
 
+## [0.9.4] - 2026-12-14
+
+- **Documents become Markdown.** Drop a PDF, Word, Excel or PowerPoint file on a companion (or its chat, or use the new paperclip button); it's converted to Markdown with Microsoft's MarkItDown so it uses far fewer tokens. A chip shows the file and about how many tokens it adds, with an × to remove it. Attached documents go with each question until removed, within a ~24k-token budget (longer ones are cut with a note). HTML and CSV files are converted too.
+- **Document windows in the context chain.** When a melded or stacked window is a PDF or Office document with little readable text, Sidekix looks for the file behind it (a browser's file:// address, or the title matched against Recent items, Desktop, Documents and Downloads) and converts the file instead. Best effort.
+- MarkItDown (MIT license) ships as a small converter program next to Sidekix; its license is in THIRD_PARTY_NOTICES.md. If the converter is missing or fails, Sidekix falls back to its own reader for Word and PDF text, or shows an error chip.
+
 ## [0.9.3] - 2026-12-14
 
 - **Drag windows onto the melded window to stack them.** With a companion melded into a window, drag any other window by its title bar onto it and let go: it joins the context chain and snaps into a cascaded stack behind the melded window, the goo rim gulps and the count badge goes up. While a window is dragged over the stack, the rim swells to show it will take it. Drag a stacked window back out of the stack to take it out of the chain. The stack follows the melded window when it moves or resizes.

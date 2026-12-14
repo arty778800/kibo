@@ -1,0 +1,57 @@
+# Third-party notices
+
+Sidekix is proprietary software (see LICENSE). It ships with the open-source components below.
+
+## MarkItDown
+
+Sidekix bundles Microsoft's MarkItDown (https://github.com/microsoft/markitdown), version 0.1.10,
+as a converter program (`markitdown.exe`) that turns documents into Markdown.
+
+```
+MIT License
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Packaged with the converter
+
+`markitdown.exe` is built with PyInstaller and contains these libraries, each under its own license:
+
+| Component | License |
+| --- | --- |
+| Python 3.14 runtime | PSF License |
+| PyInstaller bootloader | GPL-2.0 with the PyInstaller bootloader exception |
+| pdfminer.six | MIT |
+| pdfplumber | MIT |
+| pypdfium2 / PDFium | Apache-2.0 or BSD-3-Clause / BSD-3-Clause |
+| mammoth | BSD-2-Clause |
+| python-pptx | MIT |
+| openpyxl | MIT |
+| lxml | BSD-3-Clause |
+| Pillow | MIT-CMU (HPND) |
+| beautifulsoup4 | MIT |
+| markdownify | MIT |
+| charset-normalizer | MIT |
+| defusedxml | PSF License |
+| requests, certifi | Apache-2.0, MPL-2.0 |
+| cryptography, OpenSSL | Apache-2.0 or BSD-3-Clause, Apache-2.0 |
+
+Other components Sidekix uses are listed in THIRD_PARTY.md in the source repository.

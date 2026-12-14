@@ -516,6 +516,17 @@ pub async fn latch_read(app: AppHandle, hwnd: isize) -> Result<WindowRead, Strin
             }
         }
         let url = winctx::browser_url_of(hwnd);
+        // v0.9.4: a PDF or Office window with little readable text: convert the file behind it
+        // with MarkItDown instead (best effort).
+        if text.len() < 800 {
+            if let Some(doc) = crate::markitdown::doc_behind_window(&title, &process, url.as_deref()) {
+                if let Ok(markdown) = crate::markitdown::convert(&doc) {
+                    if markdown.len() > text.len() {
+                        text = crate::markitdown::capped(markdown, MAX_TEXT).0;
+                    }
+                }
+            }
+        }
         let mut image_data_url = None;
         if text.len() < PICTURE_BELOW && allow_picture && winctx::alive(hwnd) {
             if let Ok(shot) = winctx::shoot(hwnd) {

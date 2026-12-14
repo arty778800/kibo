@@ -1,0 +1,14 @@
+# Sidekix MarkItDown sidecar. markitdown itself is installed with --no-deps (magika and pandas are
+# replaced by the small stubs in stubs/ to keep the sidecar small).
+markitdown==0.1.10
+beautifulsoup4
+markdownify
+charset-normalizer
+defusedxml
+requests
+pdfminer.six
+pdfplumber
+mammoth
+openpyxl
+python-pptx
+pyinstaller

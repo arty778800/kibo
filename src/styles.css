@@ -4449,3 +4449,15 @@ html.is-melded .app:not(.is-open):not(.is-menu) button.latch-badge {
   left: calc(var(--meld-x, 50%) + 10px) !important;
 }
 
+
+/* v0.9.4: documents converted to Markdown (MarkItDown) */
+.doc-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px 2px; }
+.doc-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 4px 3px 6px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12); font-size: 11.5px; color: rgba(255, 255, 255, 0.88); }
+.doc-chip.is-error { border-color: rgba(255, 110, 110, 0.55); background: rgba(255, 80, 80, 0.12); }
+.doc-chip-icon { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; padding: 1px 4px; border-radius: 4px; background: rgba(255, 160, 60, 0.85); color: #1a1206; }
+.doc-chip.is-error .doc-chip-icon { background: rgba(255, 110, 110, 0.9); }
+.doc-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.doc-chip-meta { opacity: 0.65; white-space: nowrap; }
+.doc-chip-x { border: 0; background: transparent; color: inherit; opacity: 0.6; cursor: pointer; font-size: 13px; line-height: 1; padding: 0 4px; }
+.doc-chip-x:hover { opacity: 1; }

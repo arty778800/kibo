@@ -286,6 +286,21 @@ export function fileInfo(path: string): Promise<FileInfo> {
   return invoke("file_info", { path });
 }
 
+/** v0.9.4: a document converted to Markdown by the bundled MarkItDown, capped at ~24k tokens. */
+export interface MdDoc {
+  name: string;
+  path: string;
+  size: number;
+  markdown: string;
+  tokens: number;
+  truncated: boolean;
+  via: "markitdown" | "builtin";
+}
+
+export function docToMarkdown(path: string): Promise<MdDoc> {
+  return invoke("doc_to_markdown", { path });
+}
+
 /** A file in the chat's Context tray, sent with each request so Grok can read it with read_file. */
 export interface ContextRef {
   name: string;
