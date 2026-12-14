@@ -2,6 +2,14 @@
 
 All notable changes to Sidekix. Versions follow the app version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
 
+## [0.9.2] - 2026-12-14
+
+- **Melt-in snap to window.** Drag a companion next to an app window and drop it: it squishes, then melts into the window, flowing into a goo rim along the border in the companion's colours with a small blob head and peeking ^^ eyes on the edge. The rim follows the window as it moves or resizes. Pull the blob out to un-meld and let go.
+- **Rolling context chain.** While melted in, hold **Shift** while dropping onto another window, or choose **+ Add window**, to stack more windows whose content all goes into context. A badge shows the count, and the chat lists the windows with remove, Refresh and Unstick. The chain is capped at about 24k tokens, and the oldest content is trimmed and dropped first.
+- **120k chat limit.** A question asked while stuck to windows carries their content, which could exceed the old 8,000-character message limit ("A message is too long"). The limit is now 120,000 characters.
+- **Chromium text fix.** Chromium-based browsers only build their accessibility tree on the first query, so the first latch could get no text. Sidekix now reads again after a moment before falling back to a picture. The chain badge is easier to see and browser window titles drop the trailing browser name.
+- **Source archives fixed.** The v0.9.1 tag pointed at a commit from before the melt-in change, so its source archives didn't contain the melt-in snap build. v0.9.2 is tagged at the commit with the full melt-in snap and context chain build.
+
 ## [0.9.1] - 2026-12-13
 
 - **Snap to window (meld).** Drag a companion next to an app window and drop it: it squishes, then melts into the window, flowing into a goo rim along the border in the companion's colours with a small blob head and peeking ^^ eyes on the edge. The rim follows the window as it moves or resizes, stays just above that window (windows in front of it stay in front), and hides while it's minimized. Pull the blob out to un-meld and let go; it also lets go when the window closes. While dragging, the window it would stick to is outlined.

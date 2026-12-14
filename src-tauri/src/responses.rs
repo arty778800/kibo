@@ -422,7 +422,7 @@ async fn stream_once(
     let response = client
         .post(RESPONSES_URL)
         .bearer_auth(&settings.api_key)
-        .header("user-agent", "Sidekix/0.9.0")
+        .header("user-agent", "Sidekix/0.9.2")
         .json(body)
         .send()
         .await
@@ -516,7 +516,7 @@ pub async fn test_api_key(key: String) -> Result<String, String> {
     let response = client
         .get("https://api.x.ai/v1/models")
         .bearer_auth(key)
-        .header("user-agent", "Sidekix/0.9.0")
+        .header("user-agent", "Sidekix/0.9.2")
         .send()
         .await
         .map_err(|_| "Couldn't reach api.x.ai. Check the internet connection.".to_string())?;

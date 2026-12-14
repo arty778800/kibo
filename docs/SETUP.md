@@ -6,7 +6,7 @@ Sidekix needs your own xAI API key from [console.x.ai](https://console.x.ai). AP
 
 ## Install
 
-1. **Download** `Sidekix_0.9.0_x64-setup.exe` from the [latest release](https://github.com/arty778800/sidekix/releases/latest).
+1. **Download** `Sidekix_0.9.2_x64-setup.exe` from the [latest release](https://github.com/arty778800/sidekix/releases/latest).
 2. **Double-click it.** It installs just for you, with no admin prompt. If SmartScreen says it protected your PC, click **More info → Run anyway** (the installer isn't code-signed yet).
 3. **Paste your xAI API key** from [console.x.ai](https://console.x.ai) when Sidekix opens, then **hold Right Shift to talk!**
 
