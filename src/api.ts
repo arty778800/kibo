@@ -54,6 +54,15 @@ export interface Settings {
   glassShape?: "drops" | "egg";
   /** v0.8.13: hold Right Shift to talk (default on). */
   pttRightShift?: boolean;
+  /** v0.9.5: chat goes to a local OpenAI-compatible model (LM Studio, Ollama, ...). */
+  localEnabled?: boolean;
+  localBaseUrl?: string;
+  localApiKey?: string;
+  localModel?: string;
+  /** The local model's context length when the server reported it (0: unknown). */
+  localContextTokens?: number;
+  /** v0.9.5: window melding and stacking (default on; Linux needs X11). */
+  windowMeld?: boolean;
 }
 
 export interface PanelSize {

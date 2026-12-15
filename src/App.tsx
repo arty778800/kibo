@@ -1345,7 +1345,7 @@ export default function App() {
         setGlassShape(settings.glassShape === "egg" ? "egg" : "drops");
         setSkin(settings.skin || DEFAULT_CHARACTER);
         applyCompanionScale(settings.companionScale);
-        if (!settings.wizardDone && !settings.apiKey) {
+        if (!settings.wizardDone && !settings.apiKey && !settings.localEnabled) {
           setWizard(true);
           void show("chat");
         } else if (shouldPlayLaunchFace()) {

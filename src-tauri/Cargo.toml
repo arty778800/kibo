@@ -1,7 +1,7 @@
 [package]
 name = "sidekix"
-version = "0.9.4"
-description = "A living desktop companion for Windows: hold Right Shift to talk to Grok."
+version = "0.9.5"
+description = "A living desktop companion for Windows and Linux: hold Right Shift to talk to Grok."
 authors = ["arty778800"]
 repository = "https://github.com/arty778800/sidekix"
 license-file = "../LICENSE"
@@ -54,13 +54,18 @@ rmcp = { version = "3.12", default-features = false, features = ["client", "tran
 process-wrap = { version = "11", features = ["tokio1"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 http = "1"
-keyring = { version = "3.6", features = ["windows-native"] }
+# The API key lives in the OS key store: Windows Credential Manager, or the Secret Service
+# (GNOME Keyring, KWallet) on Linux. Without one, the key stays in settings.json.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 # Win32 calls used only to notice a fullscreen game. Not compiled on Linux.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 # Screen capture. On Linux this pulls PipeWire, which this dev machine
 # does not have, and the user builds on Windows anyway.
+keyring = { version = "3.6", features = ["windows-native"] }
 xcap = "0.6"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 windows = { version = "0.61", features = [
@@ -87,6 +92,9 @@ windows = { version = "0.61", features = [
   "Storage_Streams",
   "Win32_System_WinRT",
 ] }
+
+[target.x86_64-unknown-linux-gnu.dependencies]
+x11rb = "0.14.0"
 
 # Smaller release binary. See https://tauri.app/concept/size/
 [profile.release]

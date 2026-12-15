@@ -1,3 +1,4 @@
+#![cfg(target_os = "windows")]
 //! v0.8.22: file drops from Explorer, repaired.
 //!
 //! Windows hands an OLE drag to the drop target registered on the window directly under the

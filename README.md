@@ -4,13 +4,13 @@
 
 # Sidekix
 
-**A live 3D voice companion for your Windows desktop, powered by the Grok API.**
+**A live 3D voice companion for your Windows or Linux desktop, powered by the Grok API or your own local model.**
 
 Hold **Right Shift** anywhere and just talk. No tabs. No copy-pasting. No losing your place.
 
-### [⬇️ Download Sidekix v0.9.4 for Windows](https://github.com/arty778800/sidekix/releases/latest)
+### [⬇️ Download Sidekix v0.9.5](https://github.com/arty778800/sidekix/releases/latest)
 
-<sub>Windows 10 / 11 (64-bit) · 3.6 MB installer · no admin prompt · bring your own xAI API key</sub>
+<sub>Windows 10 / 11 (64-bit) installer, or Linux x86_64 AppImage / .deb · bring your own xAI API key, or use a local model</sub>
 
 </div>
 
@@ -25,6 +25,8 @@ Hold **Right Shift** anywhere and just talk. No tabs. No copy-pasting. No losing
 - 👀 **Sees what you see.** Hold **Ctrl+Shift** and circle anything on screen, or highlight text in any app for instant *Explain, Summarize, Translate or Rewrite*.
 - 🧲 **Snap to window + context chain (v0.9.3).** Drag a companion next to any app window and it melts into that window: it flows into a goo rim along the window's border in its own colours, with a little blob head peeking out on the edge, follows the window as it moves or resizes, and reads it (page or document text through UI Automation, or a picture when there's no text). Ask anything and it answers about that window, with no snipping or pasting. To add more windows, **drag them onto the melded window**: they stack behind it in a cascade, the goo rim wraps the whole stack, and they all go into one rolling context chain (drag one back out to remove it; Shift-drop and **+ Add window** work too; pull the blob out to let go); a badge shows how many are attached, and the oldest content is dropped first when the budget fills.
 - 📄 **Documents as Markdown (new in v0.9.4).** Drop a PDF, Word, Excel or PowerPoint file on a companion; it's converted to Markdown with Microsoft's MarkItDown so it uses far fewer tokens. A chip shows the file and about how many tokens it adds (× removes it), and melded document windows (PDF and Office) are converted from their file when their on-screen text is thin.
+- 🏠 **Local models (new in v0.9.5).** In **Settings > Account**, under your xAI API key, turn on **Use a local model** and point Sidekix at LM Studio, Ollama or any OpenAI-compatible server (on this computer or another one on your network). Chat, context-chain questions and document questions then run on your local model. Voice needs an xAI key.
+- 🐧 **Linux downloads (new in v0.9.5).** Sidekix now builds for Linux x86_64 as an AppImage and a .deb. Companions, chat, voice, document drop and local models work on Linux. Window melding and stacking work in X11 sessions and can be switched on or off in **Settings > Companion**; on Wayland the switch is disabled with a note.
 - 🗂️ **Per-chat workspaces and a fanning Doc Tray.** Every conversation keeps its own files, snips, outputs and native Windows actions. Hover a stack and the cards fan out.
 - ⚡ **1-click per-user Windows install.** A lightweight native Rust + Tauri 2 app: 3.6 MB installer, no admin prompt, and WebView2 is handled automatically.
 
@@ -32,9 +34,26 @@ Hold **Right Shift** anywhere and just talk. No tabs. No copy-pasting. No losing
 
 ## 🚀 Install in 3 steps
 
-1. **Download** [`Sidekix_0.9.4_x64-setup.exe`](https://github.com/arty778800/sidekix/releases/latest).
+### Windows
+
+1. **Download** [`Sidekix_0.9.5_x64-setup.exe`](https://github.com/arty778800/sidekix/releases/latest).
 2. **Double-click it.** It installs just for you, with no admin prompt. If SmartScreen says it protected your PC, click **More info → Run anyway** (the installer isn't code-signed yet).
 3. **Paste your xAI API key** from [console.x.ai](https://console.x.ai) when Sidekix opens, then **hold Right Shift and talk.**
+
+### Linux (x86_64)
+
+- **AppImage:** download the AppImage from the release, make it executable with `chmod +x Sidekix_0.9.5_amd64.AppImage` and run it with `./Sidekix_0.9.5_amd64.AppImage`.
+- **.deb** (Ubuntu, Debian and similar): download the .deb from the release, then install it with `sudo apt install ./Sidekix_0.9.5_amd64.deb`.
+
+Linux needs WebKitGTK 4.1 (the .deb installs it as a dependency; most desktops already have it). On Linux your xAI key is stored in the desktop keyring (Secret Service).
+
+## 🖥️ Local models
+
+1. Start a local server. **LM Studio:** open the **Developer** tab and click **Start server** (default port 1234). **Ollama:** run `ollama serve` (default port 11434) after pulling a model with `ollama pull`.
+2. In Sidekix, open **Settings > Account**, find **Local model** under your xAI API key, turn on **Use a local model**, and pick **LM Studio**, **Ollama** or **Custom**. For a server on another computer, use its address, for example `http://192.168.1.50:1234/v1`.
+3. Click **Refresh**, pick a model, click **Test**, then **Save**.
+
+Local models handle chat, including questions about melded or stacked windows (Windows, and Linux X11) and dropped documents. Voice (talking and spoken replies) uses xAI, so it needs an xAI key. If the server reports the model's context length, Sidekix sizes attached context to fit it. On first launch you can choose **I'll use a local model** instead of entering a key.
 
 New to Sidekix? [docs/SETUP.md](docs/SETUP.md) walks through first launch, companions and troubleshooting.
 
@@ -42,7 +61,7 @@ New to Sidekix? [docs/SETUP.md](docs/SETUP.md) walks through first launch, compa
 
 Sidekix runs on **your own xAI API key** from [console.x.ai](https://console.x.ai). API usage is billed by xAI **separately** from SuperGrok or X Premium; those subscriptions do not include API credits.
 
-The key is stored **only on your PC**, in Windows Credential Manager. It is never bundled into the app, never committed to this repo, and never sent anywhere except xAI.
+The key is stored **only on your computer**, in Windows Credential Manager or the Linux desktop keyring. It is never bundled into the app, never committed to this repo, and never sent anywhere except xAI.
 
 ## ⌨️ Default shortcuts
 
@@ -60,7 +79,7 @@ Every global shortcut can be changed in **Settings > Actions & Shortcuts**.
 
 ## 🔒 Privacy and security
 
-- Sidekix talks **only to xAI** (`api.x.ai`) and to any MCP connector servers you add yourself. Snips and captures are sent for that request and are not saved to disk.
+- Sidekix talks **only to xAI** (`api.x.ai`), to the local model server you set up yourself, and to any MCP connector servers you add yourself. Snips and captures are sent for that request and are not saved to disk.
 - Push-to-talk records only while Right Shift is held; the keyboard hook never records or logs other keys.
 - Chat history (`%APPDATA%\com.sidekix.app\history.json`) and logs stay on your PC. **Clear history** in Settings deletes the history.
 - Grok can search the web and X and open apps; it will not delete files or run commands. MCP connector calls ask first unless you change a server's approval mode.
@@ -69,7 +88,7 @@ See [SECURITY.md](SECURITY.md) for reporting issues.
 
 ## 🧹 Uninstall
 
-1. Turn off **Start Sidekix when Windows starts** in Sidekix's Settings, quit Sidekix from the tray, then go to **Settings > Apps > Installed apps > Sidekix > Uninstall**.
+1. Turn off **Start Sidekix when you sign in** in Sidekix's Settings, quit Sidekix from the tray, then go to **Settings > Apps > Installed apps > Sidekix > Uninstall**.
 2. To remove your data too: delete `%APPDATA%\com.sidekix.app` and `Documents\Sidekix`, remove the `Sidekix` entries (`xai-api-key.Sidekix`, `Sidekix MCP`) from **Credential Manager > Windows Credentials**, and revoke the key at [console.x.ai](https://console.x.ai) if you won't use it again.
 
 ## 🛠️ Build from source
@@ -84,7 +103,9 @@ powershell -ExecutionPolicy Bypass -File tools\markitdown\build.ps1   # MarkItDo
 npm run tauri build
 ```
 
-The installer lands in `src-tauri\target\release\bundle\nsis\`. The bare program is `src-tauri\target\release\sidekix.exe`. For hot-reload development, run `dev.cmd` (see [DEV.md](DEV.md)).
+The installer lands in `src-tauri\target\release\bundle\nsis\`.
+
+On Linux (x86_64), install the [Tauri Linux prerequisites](https://tauri.app/start/prerequisites/) (WebKitGTK 4.1, libayatana-appindicator, librsvg, patchelf), run `tools/markitdown/build.sh` to build the MarkItDown converter, then `npm run tauri build -- --bundles appimage,deb`. The packages land in `src-tauri/target/release/bundle/appimage/` and `.../bundle/deb/`. The bare program is `src-tauri\target\release\sidekix.exe` on Windows, or `src-tauri/target/release/sidekix` on Linux. For hot-reload development, run `dev.cmd` (see [DEV.md](DEV.md)).
 
 <details>
 <summary>Project structure</summary>

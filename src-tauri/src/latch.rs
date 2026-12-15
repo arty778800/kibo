@@ -57,6 +57,32 @@ static GULPS: AtomicU64 = AtomicU64::new(0);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// The anchor's outer rect when the stack was last laid out.
 static LAST_ANCHOR: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+/// v0.9.5: window melding on or off (Settings). Off: dropping a companion next to a window does nothing.
+pub static MELD_ON: AtomicBool = AtomicBool::new(true);
+
+pub fn set_meld_enabled(on: bool) {
+    MELD_ON.store(on, Ordering::SeqCst);
+}
+
+/// Can this system meld windows at all? Windows, or Linux on X11.
+pub fn meld_supported() -> bool {
+    #[cfg(windows)]
+    {
+        true
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::x11::available()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        false
+    }
+}
+
+fn meld_allowed() -> bool {
+    MELD_ON.load(Ordering::SeqCst) && meld_supported()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -255,7 +281,36 @@ fn follow_overlay(app: &AppHandle, anchor: isize) {
     overlay_visible(app, true);
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn follow_overlay(app: &AppHandle, anchor: isize) {
+    if !winctx::alive(anchor) {
+        overlay_visible(app, false);
+        return;
+    }
+    let Some((l, t, r, b)) = stack_bounds(anchor) else { return };
+    if let Some(window) = app.get_webview_window("meld") {
+        let now = window.outer_position().ok().zip(window.outer_size().ok());
+        let same = now.map(|(p, s)| (p.x, p.y, s.width as i32, s.height as i32) == (l, t, r - l, b - t)).unwrap_or(false);
+        if !same {
+            let _ = window.set_position(PhysicalPosition::new(l, t));
+            let _ = window.set_size(tauri::PhysicalSize::new((r - l).max(1) as u32, (b - t).max(1) as u32));
+            let (anchor_frac, anchor_frame) = match (STATE.lock(), winctx::frame_rect(anchor)) {
+                (Ok(st), Some(frame)) => (st.frac, frame),
+                _ => return,
+            };
+            let cy = head_cy(anchor_frame, anchor_frac, main_scale(app));
+            let ov = ((cy - t as f64) / (b - t).max(1) as f64).clamp(0.02, 0.98);
+            let differs = MELD.lock().ok().and_then(|g| g.as_ref().map(|m| (m.frac - ov).abs() > 0.002)).unwrap_or(false);
+            if differs {
+                update_meld(app, |m| m.frac = ov);
+            }
+        }
+    }
+    crate::x11::overlay_above(anchor);
+    overlay_visible(app, true);
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn follow_overlay(_app: &AppHandle, _anchor: isize) {}
 
 fn hide_overlay_later(app: &AppHandle) {
@@ -317,7 +372,11 @@ fn modifier_held() -> bool {
                 || GetAsyncKeyState(VK_CONTROL.0 as i32) < 0
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::x11::shift_or_ctrl()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         false
     }
@@ -359,6 +418,10 @@ fn find(window: &WebviewWindow) -> Option<(isize, overlay::Rect, Side, f64)> {
 /// Which window a drop here would latch onto. With preview, outline it (drag hover).
 #[tauri::command]
 pub fn latch_probe(window: WebviewWindow, preview: bool) -> Option<Probe> {
+    if !meld_allowed() {
+        latch_preview_off();
+        return None;
+    }
     let hit = find(&window);
     if preview {
         let mut st = STATE.lock().ok()?;
@@ -401,6 +464,9 @@ pub async fn latch_attach(
     frac: f64,
     palette: Option<serde_json::Value>,
 ) -> Result<HeadPoint, String> {
+    if !meld_allowed() {
+        return Err("Window melding is turned off or not supported on this system.".into());
+    }
     if !winctx::alive(hwnd) {
         return Err("That window is gone.".into());
     }
@@ -630,6 +696,22 @@ fn ensure_thread(app: &AppHandle) {
                 continue;
             }
             tick = tick.wrapping_add(1);
+            #[cfg(target_os = "linux")]
+            xstack::tick(anchor, tick);
+            if anchor != 0 && !MELD_ON.load(Ordering::SeqCst) {
+                // Turned off in Settings: let go.
+                if let Ok(mut st) = STATE.lock() {
+                    st.anchor = 0;
+                    st.watch.clear();
+                }
+                if let Ok(mut stack) = STACK.lock() {
+                    stack.clear();
+                }
+                set_meld_phase(&app, "out", 0);
+                hide_overlay_later(&app);
+                let _ = app.emit("latch-lost", anchor);
+                continue;
+            }
             if anchor != 0 && !winctx::exists(anchor) {
                 if let Ok(mut st) = STATE.lock() {
                     if st.anchor == anchor {
@@ -646,6 +728,8 @@ fn ensure_thread(app: &AppHandle) {
             if anchor != 0 {
                 #[cfg(windows)]
                 stacking::keep_stacked(anchor, false);
+                #[cfg(target_os = "linux")]
+                xstack::keep_stacked(anchor, false);
                 follow_overlay(&app, anchor);
             }
             // Titles and closes, about four times a second.
@@ -893,6 +977,162 @@ mod stacking {
                 }
             }
             after = *h;
+        }
+    }
+}
+
+/// v0.9.5 Linux (X11): the same stacking as Windows, driven by polling window moves.
+#[cfg(target_os = "linux")]
+mod xstack {
+    use super::*;
+    use crate::x11;
+
+    /// Find our meld overlay's X11 window (same process, titled "Sidekix meld").
+    fn locate_overlay() {
+        if MELD_HWND.load(Ordering::SeqCst) != 0 {
+            return;
+        }
+        let pid = std::process::id();
+        if let Some(id) = x11::find_own_window(pid, "Sidekix meld") {
+            MELD_HWND.store(id, Ordering::SeqCst);
+            x11::set_overlay(id as u32);
+        }
+    }
+
+    fn anchor_now() -> isize {
+        if !MELD_ON.load(Ordering::SeqCst) {
+            return 0;
+        }
+        STATE.lock().map(|st| if st.hold { 0 } else { st.anchor }).unwrap_or(0)
+    }
+
+    fn set_hover(on: bool) {
+        if HOVER.swap(on, Ordering::SeqCst) == on {
+            return;
+        }
+        if let Some(app) = APP.get() {
+            update_meld(app, |m| m.hover = on);
+        }
+    }
+
+    fn zone(anchor: isize, moving: isize) -> Option<(i32, i32, i32, i32)> {
+        let (mut l, mut t, mut r, mut b) = winctx::frame_rect(anchor)?;
+        for h in STACK.lock().map(|s| s.clone()).unwrap_or_default() {
+            if h == moving || !winctx::alive(h) {
+                continue;
+            }
+            if let Some((l2, t2, r2, b2)) = winctx::frame_rect(h) {
+                l = l.min(l2);
+                t = t.min(t2);
+                r = r.max(r2);
+                b = b.max(b2);
+            }
+        }
+        Some((l, t, r, b))
+    }
+
+    fn over_stack(anchor: isize, moving: isize) -> bool {
+        let Some((l, t, r, b)) = zone(anchor, moving) else { return false };
+        if let Some((cx, cy)) = x11::cursor() {
+            if cx >= l && cx < r && cy >= t && cy < b {
+                return true;
+            }
+        }
+        let Some((ml, mt, mr, mb)) = winctx::frame_rect(moving) else { return false };
+        let iw = (mr.min(r) - ml.max(l)).max(0) as f64;
+        let ih = (mb.min(b) - mt.max(t)).max(0) as f64;
+        let area = ((mr - ml).max(1) as f64) * ((mb - mt).max(1) as f64);
+        iw * ih / area >= STACK_OVERLAP
+    }
+
+    fn dropped(anchor: isize, raw: isize) {
+        let Some(app) = APP.get() else { return };
+        let stacked = STACK.lock().map(|s| s.contains(&raw)).unwrap_or(false);
+        if over_stack(anchor, raw) {
+            if !stacked {
+                if let Ok(mut stack) = STACK.lock() {
+                    stack.push(raw);
+                }
+                let (title, process) = winctx::describe(raw);
+                let _ = app.emit("latch-stack-add", Target { hwnd: raw, title, process });
+                let gulp = GULPS.fetch_add(1, Ordering::SeqCst) + 1;
+                update_meld(app, |m| m.gulp = gulp);
+            }
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(60));
+                keep_stacked(anchor, true);
+            });
+        } else if stacked {
+            if let Ok(mut stack) = STACK.lock() {
+                stack.retain(|h| *h != raw);
+            }
+            let _ = app.emit("latch-stack-remove", raw);
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(60));
+                keep_stacked(anchor, true);
+            });
+        }
+    }
+
+    pub fn keep_stacked(anchor: isize, force: bool) {
+        let stack = STACK.lock().map(|s| s.clone()).unwrap_or_default();
+        x11::set_stacked(stack.clone());
+        if stack.is_empty() {
+            if let Ok(mut last) = LAST_ANCHOR.lock() {
+                *last = None;
+            }
+            return;
+        }
+        let Some((l, t, r, b)) = x11::frame_rect(anchor) else { return };
+        if !force {
+            if let Ok(last) = LAST_ANCHOR.lock() {
+                if *last == Some((l, t, r, b)) {
+                    return;
+                }
+            }
+        }
+        if let Ok(mut last) = LAST_ANCHOR.lock() {
+            *last = Some((l, t, r, b));
+        }
+        let side = STATE.lock().map(|st| st.side).unwrap_or(Side::Right);
+        let s = APP.get().map(main_scale).unwrap_or(1.0);
+        let step = (STACK_STEP * s).round() as i32;
+        let n = stack.len() as i32;
+        let dx = if side == Side::Right { -step } else { step };
+        let top = x11::work_area_top();
+        let dy = if t - step * n >= top - 8 { -step } else { step };
+        let moving = x11::moving();
+        let mut after = anchor;
+        for (i, h) in stack.iter().enumerate() {
+            let k = i as i32 + 1;
+            if *h != moving && winctx::exists(*h) {
+                x11::place_window(*h, after, l + dx * k, t + dy * k, r + dx * k, b + dy * k);
+            }
+            after = *h;
+        }
+    }
+
+    /// Called from the follow thread; polls moves every third tick.
+    pub fn tick(anchor: isize, n: u32) {
+        if n % 3 != 0 {
+            return;
+        }
+        locate_overlay();
+        let a = if anchor != 0 { anchor_now() } else { 0 };
+        for event in x11::poll_moves(a) {
+            match event {
+                x11::MoveEvent::Moving(raw) => {
+                    if a != 0 {
+                        set_hover(over_stack(a, raw));
+                    }
+                }
+                x11::MoveEvent::Ended(raw) => {
+                    set_hover(false);
+                    if a != 0 && raw != a {
+                        dropped(a, raw);
+                    }
+                }
+            }
         }
     }
 }

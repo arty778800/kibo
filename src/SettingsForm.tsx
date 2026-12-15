@@ -12,6 +12,7 @@ import {
 } from "./characters/FluffyFigure";
 import { clearHistory, errorText, getSettings, quitApp, saveSettings, type Settings } from "./api";
 import { ActionsEditor } from "./ActionsEditor";
+import { LocalModelSettings, MeldSetting } from "./LocalModelSettings";
 import { PermissionsTab } from "./PermissionsTab";
 import { ConnectorsTab } from "./ConnectorsTab";
 import type { Ability } from "./abilities";
@@ -252,7 +253,7 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
       const saved = await saveSettings(settings);
       setSettings(saved);
       onSaved(saved);
-      setStatus("Saved on this PC.");
+      setStatus("Saved.");
     } catch (err) {
       setError(errorText(err));
     }
@@ -310,6 +311,7 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
               <Field id="model" label="Model" hint="The Grok model for chat. grok-4.7 is the default.">
                 <Choice id="model" value={settings.model} options={MODELS} onChange={(model) => patch({ model })} />
               </Field>
+              <LocalModelSettings settings={settings} patch={patch} />
               <div className="set-inline-actions">
                 <button
                   type="button"
@@ -401,6 +403,7 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
                   <FluffyPreviewControl />
                 </fieldset>
               )}
+              <MeldSetting settings={settings} patch={patch} />
               <Field
                 id="companion-scale"
                 label={
@@ -490,7 +493,7 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
                 Fade out when a fullscreen app is in front
               </SettingSwitch>
               <SettingSwitch id="login-start" checked={settings.launchAtLogin} onChange={(checked) => patch({ launchAtLogin: checked })}>
-                Start Sidekix when Windows starts
+                Start Sidekix when you sign in
               </SettingSwitch>
               <SettingSwitch
                 id="allow-analysis"

@@ -65,6 +65,7 @@ Desktop.ini
 $RECYCLE.BIN/
 
 # MarkItDown sidecar (built by tools/markitdown/build.ps1)
-tools/markitdown/.venv/
-tools/markitdown/build-tmp/
+tools/markitdown/.venv*/
+tools/markitdown/build-tmp*/
+__pycache__/
 src-tauri/binaries/markitdown-*

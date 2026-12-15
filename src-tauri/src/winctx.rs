@@ -68,19 +68,19 @@ pub use imp::{alive, app_windows, browser_url_of, capture_area, current_target, 
 
 #[cfg(not(target_os = "windows"))]
 pub fn app_windows() -> Vec<(isize, (i32, i32, i32, i32))> {
-    Vec::new()
+    crate::x11::app_windows()
 }
 #[cfg(not(target_os = "windows"))]
 pub fn alive(_hwnd: isize) -> bool {
-    false
+    crate::x11::alive(_hwnd)
 }
 #[cfg(not(target_os = "windows"))]
 pub fn exists(_hwnd: isize) -> bool {
-    false
+    crate::x11::exists_win(_hwnd)
 }
 #[cfg(not(target_os = "windows"))]
 pub fn title(_hwnd: isize) -> String {
-    String::new()
+    crate::x11::title(_hwnd)
 }
 #[cfg(not(target_os = "windows"))]
 pub fn window_text(_hwnd: isize, _max: usize) -> Option<String> {
@@ -125,7 +125,7 @@ pub fn tidy_text(raw: &str, max: usize) -> String {
 pub fn start_watch() {}
 #[cfg(not(target_os = "windows"))]
 pub fn last_target() -> Option<isize> {
-    None
+    crate::x11::last_target()
 }
 #[cfg(not(target_os = "windows"))]
 pub fn current_target() -> Option<isize> {
@@ -137,11 +137,11 @@ pub fn shoot(_hwnd: isize) -> Result<WindowShot, String> {
 }
 #[cfg(not(target_os = "windows"))]
 pub fn frame_rect(_hwnd: isize) -> Option<(i32, i32, i32, i32)> {
-    None
+    crate::x11::frame_rect(_hwnd)
 }
 #[cfg(not(target_os = "windows"))]
 pub fn describe(_hwnd: isize) -> (String, String) {
-    (String::new(), String::new())
+    crate::x11::describe(_hwnd)
 }
 #[cfg(not(target_os = "windows"))]
 pub fn front_target_skipping(_skip: &[&str]) -> Option<isize> {
@@ -150,7 +150,7 @@ pub fn front_target_skipping(_skip: &[&str]) -> Option<isize> {
 
 #[cfg(not(windows))]
 pub fn usable_target(_hwnd: isize) -> bool {
-    false
+    crate::x11::usable_target(_hwnd)
 }
 #[cfg(not(target_os = "windows"))]
 pub fn capture_area(_l: i32, _t: i32, _r: i32, _b: i32) -> Result<image::RgbaImage, String> {

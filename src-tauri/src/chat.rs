@@ -37,9 +37,9 @@ pub(crate) struct Outgoing {
 /// Pushed to the window as the event `chat-delta`.
 /// `id` lets the UI ignore a reply it is no longer waiting for.
 #[derive(Clone, Serialize)]
-struct ChatDelta {
-    id: u32,
-    text: String,
+pub(crate) struct ChatDelta {
+    pub(crate) id: u32,
+    pub(crate) text: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -243,18 +243,30 @@ pub async fn ask_grok(
     context: Option<Vec<crate::tools::ContextFile>>,
 ) -> Result<(), String> {
     let settings = settings::load(&app)?.normalized();
-    if settings.api_key.is_empty() {
-        return Err("Add your xAI API key in Settings. Create one at https://console.x.ai.".into());
-    }
-    if let Some(message) = settings.model_error() {
-        return Err(message);
+    let local = settings.local_active();
+    if !local {
+        if settings.local_enabled {
+            return Err("Pick a local model in Settings (Local model > Refresh), or turn off \"Use a local model\".".into());
+        }
+        if settings.api_key.is_empty() {
+            return Err("Add your xAI API key in Settings, or turn on \"Use a local model\" there. Create a key at https://console.x.ai.".into());
+        }
+        if let Some(message) = settings.model_error() {
+            return Err(message);
+        }
     }
     let history = sanitize(messages)?;
     let (handle, registration) = futures_util::future::AbortHandle::new_pair();
     RUNNING.lock().expect("chat").insert(request_id, handle);
     let host = crate::tools::AppHost { app: app.clone(), request_id };
     let task = futures_util::future::Abortable::new(
-        crate::responses::ask(&host, &settings, history, research, context.unwrap_or_default()),
+        async {
+            if local {
+                crate::local::ask(&app, request_id, &settings, history, context.unwrap_or_default()).await
+            } else {
+                crate::responses::ask(&host, &settings, history, research, context.unwrap_or_default()).await
+            }
+        },
         registration,
     );
     let result = task.await;
@@ -315,7 +327,7 @@ async fn stream_reply(
     let response = client
         .post(CHAT_URL)
         .bearer_auth(&settings.api_key)
-        .header("user-agent", "Sidekix/0.9.4")
+        .header("user-agent", "Sidekix/0.9.5")
         .json(&body)
         .send()
         .await

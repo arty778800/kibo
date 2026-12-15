@@ -6,20 +6,40 @@ Sidekix needs your own xAI API key from [console.x.ai](https://console.x.ai). AP
 
 ## Install
 
-1. **Download** `Sidekix_0.9.4_x64-setup.exe` from the [latest release](https://github.com/arty778800/sidekix/releases/latest).
+### Windows
+
+1. **Download** `Sidekix_0.9.5_x64-setup.exe` from the [latest release](https://github.com/arty778800/sidekix/releases/latest).
 2. **Double-click it.** It installs just for you, with no admin prompt. If SmartScreen says it protected your PC, click **More info → Run anyway** (the installer isn't code-signed yet).
 3. **Paste your xAI API key** from [console.x.ai](https://console.x.ai) when Sidekix opens, then **hold Right Shift to talk!**
 
 The companion appears at the bottom of the screen, on the taskbar. If the PC is missing the Microsoft Edge WebView2 Runtime, the installer downloads it for you.
 
+### Linux (x86_64)
+
+- **AppImage:** download the AppImage from the [latest release](https://github.com/arty778800/sidekix/releases/latest), run `chmod +x Sidekix_0.9.5_amd64.AppImage`, then `./Sidekix_0.9.5_amd64.AppImage`.
+- **.deb** (Ubuntu, Debian and similar): download the .deb, then run `sudo apt install ./Sidekix_0.9.5_amd64.deb` and start Sidekix from your apps menu.
+
+Sidekix needs WebKitGTK 4.1; the .deb installs it for you. On Linux your xAI key is stored in the desktop keyring (Secret Service). You can talk with the talk shortcut (Ctrl+Shift+V by default) or type in the chat. Hold Right Shift push-to-talk, circle to snip, highlighted-text actions and window screenshots are Windows-only for now. Window melding and stacking work in X11 sessions and can be turned on or off in **Settings > Companion**; on Wayland that switch is disabled with a "Not supported on this system" note.
+
+## Use a local model
+
+Instead of, or as well as, an xAI key, Sidekix can chat with a model running on your own computer or on another computer on your network.
+
+1. Start the server. **LM Studio:** load a model, open the **Developer** tab and click **Start server** (port 1234 by default). To reach it from another computer, turn on **Serve on Local Network** in LM Studio. **Ollama:** run `ollama pull <model>` and `ollama serve` (port 11434 by default).
+2. In Sidekix open **Settings > Account**. Under the xAI API key, turn on **Use a local model**.
+3. Pick the **LM Studio**, **Ollama** or **Custom** preset, or type the base URL. For another computer use its address, for example `http://192.168.1.50:1234/v1`. Add an API key only if your server needs one.
+4. Click **Refresh**, choose a model from the list, click **Test** (it should say OK), then **Save**.
+
+Chat, questions about melded or stacked windows, and questions about dropped documents then go to the local model. Talking and spoken replies use xAI, so they need an xAI key. If the local server can't be reached, the chat says so and names the address.
+
 ## First launch
 
 Sidekix asks a few questions once:
 
-1. Paste an xAI API key. A SuperGrok subscription does not include API credits. Create a key at [console.x.ai](https://console.x.ai), on the API Keys page, then click **Check key**.
+1. Paste an xAI API key, or click **I'll use a local model** and set it up in Settings (see above). A SuperGrok subscription does not include API credits. Create a key at [console.x.ai](https://console.x.ai), on the API Keys page, then click **Check key**.
 2. Type your name. The "about me" box is optional; leave it blank if you want.
 3. Leave the talk key on **Hold Right Shift**.
-4. Say something and check that the microphone bar moves. Leave **Speak Grok's replies aloud** on. Leave **Start Sidekix when Windows starts** on if the companion should be there after sign-in.
+4. Say something and check that the microphone bar moves. Leave **Speak Grok's replies aloud** on. Leave **Start Sidekix when you sign in** on if the companion should be there after sign-in.
 
 Click **Finish**.
 
@@ -77,4 +97,4 @@ All shortcuts can be changed in **Settings > Shortcuts**.
 | The microphone bar does not move | Open Start, search for "Microphone privacy", and allow desktop apps to use the microphone. Then try the test again. |
 | Right Shift types a capital and does not talk | Hold it a little longer, by itself. Do not press another key while holding it. |
 | The companion is gone | Press Ctrl+Alt+O, or click the Sidekix icon by the clock and choose **Show / Hide**. |
-| Sidekix should not open at sign-in | Open the chat, click **Settings**, and clear **Start Sidekix when Windows starts**. |
+| Sidekix should not open at sign-in | Open the chat, click **Settings**, and clear **Start Sidekix when you sign in**. |

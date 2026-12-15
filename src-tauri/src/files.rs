@@ -413,8 +413,12 @@ fn open_with_shell(path: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn open_with_shell(_path: &str) -> Result<(), String> {
-    Err("Opening documents is set up for Windows.".into())
+fn open_with_shell(path: &str) -> Result<(), String> {
+    std::process::Command::new("xdg-open")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("Could not open the document: {err}"))
 }
 
 #[cfg(windows)]
@@ -428,8 +432,13 @@ fn reveal_in_explorer(path: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn reveal_in_explorer(_path: &str) -> Result<(), String> {
-    Err("Revealing documents is set up for Windows.".into())
+fn reveal_in_explorer(path: &str) -> Result<(), String> {
+    let folder = Path::new(path).parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from(path));
+    std::process::Command::new("xdg-open")
+        .arg(folder)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("Could not open the folder: {err}"))
 }
 
 #[cfg(test)]

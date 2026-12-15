@@ -1,6 +1,6 @@
 # Third-party notices
 
-## MarkItDown (`tools/markitdown/`, shipped as `markitdown.exe`)
+## MarkItDown (`tools/markitdown/`, shipped as `markitdown.exe` on Windows and `markitdown` on Linux)
 
 Microsoft's MarkItDown (MIT license) converts dropped documents to Markdown. Its license text and the libraries packed into the converter are in THIRD_PARTY_NOTICES.md, which ships with the app.
 

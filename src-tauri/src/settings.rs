@@ -171,6 +171,28 @@ pub struct Settings {
     /// v0.8.13: hold Right Shift to talk (the keyboard hook). Off leaves only the push-to-talk chord.
     #[serde(default = "yes")]
     pub ptt_right_shift: bool,
+    /// v0.9.5: chat goes to a local OpenAI-compatible server (LM Studio, Ollama, ...) instead of xAI.
+    #[serde(default)]
+    pub local_enabled: bool,
+    /// Its base URL, e.g. http://localhost:1234/v1 or http://192.168.1.20:1234/v1.
+    #[serde(default = "default_local_base")]
+    pub local_base_url: String,
+    /// Optional bearer key some local servers ask for. Kept in settings.json.
+    #[serde(default)]
+    pub local_api_key: String,
+    /// The model id picked from the server's /models list.
+    #[serde(default)]
+    pub local_model: String,
+    /// The local model's context length in tokens, when /models reported it (0: unknown).
+    #[serde(default)]
+    pub local_context_tokens: u32,
+    /// v0.9.5: window melding and stacking (Linux: only on X11). On by default.
+    #[serde(default = "yes")]
+    pub window_meld: bool,
+}
+
+fn default_local_base() -> String {
+    "http://localhost:1234/v1".into()
 }
 
 impl Default for Settings {
@@ -212,7 +234,20 @@ impl Default for Settings {
             glass_background: true,
             glass_shape: "drops".into(),
             ptt_right_shift: true,
+            local_enabled: false,
+            local_base_url: default_local_base(),
+            local_api_key: String::new(),
+            local_model: String::new(),
+            local_context_tokens: 0,
+            window_meld: true,
         }
+    }
+}
+
+impl Settings {
+    /// Chat is answered by the local model.
+    pub fn local_active(&self) -> bool {
+        self.local_enabled && !self.local_model.trim().is_empty() && !self.local_base_url.trim().is_empty()
     }
 }
 
@@ -228,6 +263,9 @@ impl Settings {
     /// Trim whitespace. An empty model falls back to [`DEFAULT_MODEL`].
     pub fn normalized(mut self) -> Self {
         self.api_key = self.api_key.trim().to_string();
+        self.local_base_url = self.local_base_url.trim().trim_end_matches('/').to_string();
+        self.local_api_key = self.local_api_key.trim().to_string();
+        self.local_model = self.local_model.trim().to_string();
         let model = self.model.trim();
         self.model = if model.is_empty() {
             DEFAULT_MODEL.to_string()

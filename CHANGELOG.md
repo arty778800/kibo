@@ -2,6 +2,14 @@
 
 All notable changes to Sidekix. Versions follow the app version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
 
+## [0.9.5] - 2026-12-15
+
+- **Local models.** **Settings > Account** has a **Local model** section under the xAI API key: turn on **Use a local model**, pick LM Studio (`http://localhost:1234/v1`), Ollama (`http://localhost:11434/v1`) or a custom OpenAI-compatible address (including another computer on your network, for example `http://192.168.1.50:1234/v1`), optionally add an API key, click **Refresh** to list the server's models, pick one and click **Test**. While it's on, chat, context-chain questions and document questions stream from the local model's `/chat/completions` instead of xAI. Images are sent when the model accepts them; if it doesn't, the question is retried without them with a note. If the server reports the model's context length, attached context is sized to fit it. Voice still uses xAI, so talking and spoken replies need an xAI key. On first launch, **I'll use a local model** lets you skip entering a key. Settings are saved with the rest of your settings.
+- **Linux downloads.** Sidekix now builds for Linux x86_64 and ships an AppImage and a .deb. Companions, chat, voice through the talk shortcut, document drop with MarkItDown (bundled Linux converter, or a system `markitdown`) and local models work on Linux. Your xAI key is stored in the desktop keyring (Secret Service).
+- **Window melding on Linux (X11).** On X11 sessions, dragging a companion next to a window melds it, and dragging windows onto the melded window stacks them, as on Windows (best effort; reading a window's text or taking pictures of it is Windows-only for now). **Settings > Companion** has a **Window melding** on/off switch, on by default where it's supported. On Wayland the switch is disabled with a "Not supported on this system" note.
+- **Linux limits.** Hold Right Shift push-to-talk, circle to snip, highlighted-text actions and window screenshots are Windows-only for now.
+- Docs, version strings and build files updated for 0.9.5.
+
 ## [0.9.4] - 2026-12-14
 
 - **Documents become Markdown.** Drop a PDF, Word, Excel or PowerPoint file on a companion (or its chat, or use the new paperclip button); it's converted to Markdown with Microsoft's MarkItDown so it uses far fewer tokens. A chip shows the file and about how many tokens it adds, with an × to remove it. Attached documents go with each question until removed, within a ~24k-token budget (longer ones are cut with a note). HTML and CSV files are converted too.

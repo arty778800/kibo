@@ -12,6 +12,7 @@ mod chat;
 mod diag;
 mod connectors;
 mod circle;
+#[cfg(target_os = "windows")]
 mod dropfix;
 mod files;
 mod fullscreen;
@@ -19,6 +20,9 @@ mod help;
 mod history;
 mod latch;
 mod markitdown;
+mod local;
+#[cfg(target_os = "linux")]
+mod x11;
 mod layout;
 mod mcp;
 mod media;
@@ -136,10 +140,12 @@ pub fn run() {
             circle::init(app.handle().clone());
             help::init(app.handle().clone());
             winctx::start_watch();
+            #[cfg(target_os = "windows")]
             dropfix::start(app.handle().clone());
             brain::sync(app.handle());
             if let Ok(saved) = settings::load(app.handle()) {
                 let saved = saved.normalized();
+                latch::set_meld_enabled(saved.window_meld);
                 layout::set_zoom_pct(saved.companion_scale);
                 layout::set_panel_size(saved.panel_width as f64, saved.panel_height as f64);
                 layout::set_preferred_panel(saved.panel_width as f64, saved.panel_height as f64);
@@ -245,6 +251,10 @@ pub fn run() {
             files::read_drop,
             files::file_info,
             markitdown::doc_to_markdown,
+            local::local_models,
+            local::local_test,
+            local::local_status,
+            platform_caps,
             tools::answer_permission,
             tools::workspace_path,
             perms::permissions_get,
@@ -265,6 +275,7 @@ pub fn run() {
             connectors::connectors_set_approval,
             connectors::connectors_test,
             connectors::connectors_import,
+            #[cfg(target_os = "windows")]
             dropfix::drop_log,
             files::save_document,
             files::doc_read,
@@ -881,6 +892,7 @@ fn save_settings(app: tauri::AppHandle, mut settings: settings::Settings) -> Res
     brain::sync(&app);
     apply_login(&app, saved.launch_at_login);
     apply_companion_scale(&app, saved.companion_scale);
+    latch::set_meld_enabled(saved.window_meld);
     Ok(saved)
 }
 
@@ -1320,4 +1332,34 @@ pub fn notify(app: &tauri::AppHandle, title: &str, body: &str) {
 fn notify_user(app: tauri::AppHandle, title: String, body: String) {
     notify(&app, &title, &body);
     let _ = app.emit("orb-alert", true);
+}
+
+/// v0.9.5: what this system supports. Window melding and stacking work on Windows and on Linux
+/// X11 sessions; Wayland does not let apps see or move other windows.
+#[tauri::command]
+fn platform_caps() -> serde_json::Value {
+    let os = std::env::consts::OS;
+    let (meld, note) = meld_support();
+    serde_json::json!({ "os": os, "meldSupported": meld, "meldNote": note })
+}
+
+#[cfg(windows)]
+fn meld_support() -> (bool, &'static str) {
+    (true, "")
+}
+
+#[cfg(target_os = "linux")]
+fn meld_support() -> (bool, &'static str) {
+    if crate::x11::available() {
+        (true, "")
+    } else if std::env::var("XDG_SESSION_TYPE").map(|v| v == "wayland").unwrap_or(false) || std::env::var("WAYLAND_DISPLAY").is_ok() {
+        (false, "Not supported on this system: Wayland doesn't let apps see or move other windows. Log in with an X11 session to use it.")
+    } else {
+        (false, "Not supported on this system: no X11 display was found.")
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn meld_support() -> (bool, &'static str) {
+    (false, "Not supported on this system.")
 }

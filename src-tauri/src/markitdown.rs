@@ -25,7 +25,23 @@ pub fn is_doc_ext(ext: &str) -> bool {
 
 fn sidecar() -> Option<PathBuf> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    ["markitdown.exe", "markitdown-x86_64-pc-windows-msvc.exe"].iter().map(|name| dir.join(name)).find(|path| path.is_file())
+    let names = ["markitdown.exe", "markitdown-x86_64-pc-windows-msvc.exe", "markitdown", "markitdown-x86_64-unknown-linux-gnu"];
+    if let Some(found) = names.iter().map(|name| dir.join(name)).find(|path| path.is_file()) {
+        return Some(found);
+    }
+    // v0.9.5: AppImage/deb layouts keep resources in usr/lib/<product>; else a system markitdown.
+    for sub in ["../lib/Sidekix", "../lib/sidekix", "resources"] {
+        if let Some(found) = names.iter().map(|name| dir.join(sub).join(name)).find(|path| path.is_file()) {
+            return Some(found);
+        }
+    }
+    #[cfg(not(windows))]
+    if let Some(paths) = std::env::var_os("PATH") {
+        if let Some(found) = std::env::split_paths(&paths).map(|p| p.join("markitdown")).find(|p| p.is_file()) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 /// The Markdown of a document, through the MarkItDown sidecar.
@@ -257,7 +273,7 @@ pub fn doc_behind_window(title: &str, process: &str, url: Option<&str>) -> Optio
         }
     }
     let mut dirs = Vec::new();
-    if let Some(home) = env("USERPROFILE") {
+    if let Some(home) = env("USERPROFILE").or_else(|| env("HOME")) {
         for d in ["Desktop", "Documents", "Downloads", r"OneDrive\Desktop", r"OneDrive\Documents"] {
             dirs.push(home.join(d));
         }

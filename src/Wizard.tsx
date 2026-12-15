@@ -221,7 +221,7 @@ export function Wizard({ onDone }: WizardProps) {
               checked={settings.launchAtLogin}
               onChange={(event) => patch({ launchAtLogin: event.target.checked })}
             />
-            <label htmlFor="wizard-login">Start Sidekix when Windows starts</label>
+            <label htmlFor="wizard-login">Start Sidekix when you sign in</label>
           </div>
         </>
       )}
@@ -242,6 +242,20 @@ export function Wizard({ onDone }: WizardProps) {
         >
           {step === 3 ? "Finish" : step === 0 && face !== "success" ? "Check key" : "Next"}
         </button>
+        {step === 0 && (
+          <button
+            type="button"
+            className="wizard-local"
+            disabled={busy}
+            onClick={() => {
+              void saveSettings({ ...settings, wizardDone: true })
+                .then((saved) => onDone(saved))
+                .catch(() => setError("Couldn't save. Try again."));
+            }}
+          >
+            I'll use a local model (add it in Settings)
+          </button>
+        )}
       </div>
     </form>
   );
