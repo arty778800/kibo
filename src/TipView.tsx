@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { APP_VERSION } from "./version";
 
 /** Room around the bubble for its shadow, in CSS px. Must match .tip-root padding. */
 const MARGIN = 8;
@@ -13,6 +14,7 @@ export function TipView() {
   const [clipped, setClipped] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const noteRef = useRef<HTMLParagraphElement>(null);
+  const version = APP_VERSION ? "v" + APP_VERSION : "";
 
   useEffect(() => {
     document.documentElement.classList.add("tip-window");
@@ -38,7 +40,7 @@ export function TipView() {
       width: Math.ceil(rect.width) + MARGIN * 2,
       height: Math.ceil(rect.height) + MARGIN * 2,
     }).catch(() => undefined);
-  }, [lines, clipped]);
+  }, [lines, clipped, version]);
 
   if (lines.length === 0) return null;
   const [head, ...rest] = lines;
@@ -52,6 +54,7 @@ export function TipView() {
           </p>
         )}
         {clipped && <p className="tip-more">Click the orb to read it all in the chat.</p>}
+        {version && <p className="tip-version">SIDEKIX {version}</p>}
       </div>
     </div>
   );
