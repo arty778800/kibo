@@ -4,7 +4,7 @@
 
 export const STATE_NAMES = ["startup", "idle", "listening", "thinking", "talking", "walking", "sitting"] as const;
 export type StateName = (typeof STATE_NAMES)[number];
-export type CharacterType = "builtin" | "sprite" | "lottie" | "still" | "avatar" | "fluffy";
+export type CharacterType = "builtin" | "sprite" | "lottie" | "still" | "avatar" | "fluffy" | "visi";
 export type Aura = "listening" | "thinking" | "talking" | "error" | "gold";
 /** Still images move with cheap transforms set on a low-rate timer (never rAF). */
 export type Motion = "none" | "bob" | "breathe" | "bounce" | "hop" | "talk";
@@ -70,6 +70,9 @@ export interface Manifest {
    *  footY = where the body's bottom edge sits in that square (0..1 from the top, measured per character). */
   fluffy?: string;
   fluffySize?: number;
+  /** Visi (visi-react by Josh Kim, MIT): the canvas square in CSS px; footY is where the body's soft lower
+   *  edge sits in it (0..1 from the top). The look (one of visi's seven figures) is a setting. */
+  visiSize?: number;
   states: Partial<Record<StateName, StateEntry>>;
 }
 
@@ -85,14 +88,14 @@ export function validManifest(value: unknown): value is Manifest {
   const m = value as Partial<Manifest>;
   if (typeof m.id !== "string" || !/^[a-z0-9-]+$/.test(m.id)) return false;
   if (typeof m.name !== "string" || !m.name.trim()) return false;
-  if (m.type !== "builtin" && m.type !== "sprite" && m.type !== "lottie" && m.type !== "still" && m.type !== "avatar" && m.type !== "fluffy") return false;
+  if (m.type !== "builtin" && m.type !== "sprite" && m.type !== "lottie" && m.type !== "still" && m.type !== "avatar" && m.type !== "fluffy" && m.type !== "visi") return false;
   if (m.type === "fluffy" && (typeof m.fluffy !== "string" || !m.fluffy)) return false;
   if (m.type === "avatar" && (typeof m.avatar !== "string" || !m.avatar.endsWith(".avatar.json"))) return false;
   if (!m.states || typeof m.states !== "object" || !m.states.idle) return false;
   for (const [name, entry] of Object.entries(m.states)) {
     if (!(STATE_NAMES as readonly string[]).includes(name) || !entry || typeof entry !== "object") return false;
     const type = entry.type ?? m.type;
-    if (type !== "builtin" && type !== "avatar" && type !== "fluffy" && typeof entry.file !== "string") return false;
+    if (type !== "builtin" && type !== "avatar" && type !== "fluffy" && type !== "visi" && typeof entry.file !== "string") return false;
     if (type === "sprite" && (!m.cell || !entry.frames || entry.frames < 1)) return false;
   }
   return true;
@@ -117,7 +120,7 @@ function folderOf(path: string) {
 }
 
 /** v0.9.0: the companion picker order. Anything else follows by name. */
-const PICKER_ORDER = ["art", "grok-bot", "tama", "ditto", "droid"];
+const PICKER_ORDER = ["art", "grok-bot", "tama", "ditto", "droid", "visi"];
 
 export const CHARACTERS: Character[] = Object.entries(manifests)
   .filter(([, manifest]) => validManifest(manifest))
@@ -132,7 +135,7 @@ export const CHARACTERS: Character[] = Object.entries(manifests)
   })
   .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 
-/** Picker order: Art, Grok Bot, Tama, Ditto, Droid, then the rest by name. */
+/** Picker order: Art, Grok Bot, Tama, Ditto, Droid, Visi, then the rest by name. */
 function rank(c: Manifest) {
   const at = PICKER_ORDER.indexOf(c.id);
   return at >= 0 ? at : 100;

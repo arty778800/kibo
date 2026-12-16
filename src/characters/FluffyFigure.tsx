@@ -28,6 +28,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createFluffy } from "./fur/renderer";
 import type { FluffyController } from "./fur/types";
 import type { Character, StateName } from "./registry";
+import { liveLevel } from "../voice";
 
 /** Must match layout.rs / companion.ts: the window width and where the feet rest in it. */
 const WINDOW = 192;
@@ -78,15 +79,31 @@ const BALL_HOP_MS = 220;
 
 let active: ((kind: FluffyPlay) => void) | null = null;
 let activeBall: ((on: boolean) => void) | null = null;
-let onWriting: (() => void) | null = null;
+const writingListeners = new Set<() => void>();
 let writing = false;
 
 /** Sidekix's answer text has started (true) or a tool step began / the turn ended (false). */
 export function fluffyWriting(on: boolean) {
   if (writing === on) return;
   writing = on;
-  onWriting?.();
+  for (const listener of [...writingListeners]) listener();
 }
+
+/** True while Sidekix's answer text is arriving (shared by every companion renderer). */
+export function isWriting() {
+  return writing;
+}
+
+/** Calls `listener` when the answer text starts or stops arriving. Returns the call that stops it. */
+export function onWritingChange(listener: () => void) {
+  writingListeners.add(listener);
+  return () => {
+    writingListeners.delete(listener);
+  };
+}
+
+/** Talking: how often the spoken reply's loudness is passed to the fur renderer (v0.9.6, after visi). */
+const VOICE_EVERY_MS = 33;
 
 /** Every feeling plus the fur ball, in the order the Settings preview cycles through. */
 export const FLUFFY_PREVIEW = [...FLUFFY_EMOTIONS, "ball"] as const;
@@ -206,6 +223,17 @@ export function FluffyFigure({
       timeouts.push(t);
     };
 
+    let voiceTimer = 0;
+    /** Talking: the mouth and a small bob follow the spoken reply's loudness. */
+    const startVoice = () => {
+      window.clearInterval(voiceTimer);
+      voiceTimer = window.setInterval(() => f.voice?.(Math.min(1, liveLevel() * 1.6)), VOICE_EVERY_MS);
+    };
+    const stopVoice = () => {
+      window.clearInterval(voiceTimer);
+      voiceTimer = 0;
+      f.voice?.(null);
+    };
     const stopHold = () => {
       window.clearInterval(holdTimer);
       holdTimer = 0;
@@ -338,6 +366,7 @@ export function FluffyFigure({
       failed = isFailed;
       stopHold();
       stopGaze();
+      stopVoice();
       f.glow(!running || isFailed ? null : s === "listening" ? "listening" : s === "talking" ? "talking" : null);
       if (!running) return;
       syncBall();
@@ -363,6 +392,7 @@ export function FluffyFigure({
         clearMood();
         f.express("happy");
         hold("happy");
+        startVoice();
         wake(0);
       } else {
         if (prev === "thinking" || prev === "talking" || prev === "listening") {
@@ -388,6 +418,7 @@ export function FluffyFigure({
         window.clearTimeout(settleTimer);
         stopHold();
         stopGaze();
+        stopVoice();
         window.clearInterval(lifeTimer);
         window.clearTimeout(varietyTimer);
         window.clearTimeout(ballTimer);
@@ -399,7 +430,7 @@ export function FluffyFigure({
     };
     api.current = { apply, run };
     activeBall = previewBall;
-    onWriting = syncBall;
+    const stopWriting = onWritingChange(syncBall);
 
     // ---- pointer: hover wakes and waves, the cursor parts the fur, click pokes, double-click hops ----
     let inside = false;
@@ -478,7 +509,8 @@ export function FluffyFigure({
       disposed = true;
       if (active === play) active = null;
       if (activeBall === previewBall) activeBall = null;
-      if (onWriting === syncBall) onWriting = null;
+      stopWriting();
+      stopVoice();
       window.clearTimeout(ballTimer);
       window.clearTimeout(ballPreview);
       api.current = null;

@@ -66,6 +66,41 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Visi (`visi-react`), the Visi companion
+
+The Visi companion (`src/characters/VisiFigure.tsx`, `src/assets/characters/visi/`) is drawn by
+[Visi](https://github.com/joshkim456/visi) by Josh Kim ([@joshkim456](https://x.com/joshkim456)), used
+through the `visi-react` npm package under the MIT license. Its figures are drawn by the library's own
+shader; no separate art files are included. Thank you, Josh.
+
+The v0.9.6 changes to Sidekix's fur renderer (`src/characters/fur/renderer.ts`: lids that close faster
+than they open, eyes that lead while the head follows on a damped spring, and a spring-smoothed voice
+level) follow techniques from Visi; the code is Sidekix's own.
+
+```text
+MIT License
+
+Copyright (c) 2026 joshkim456
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Rust crates added in v0.8.26 (MCP connectors)
 
 Compiled into `sidekix.exe` from crates.io under their licences:

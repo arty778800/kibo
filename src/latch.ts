@@ -65,6 +65,7 @@ const MELD_PALETTES: Record<string, MeldPalette> = {
   tama: { body: "#b9773f", hi: "#f3c995", glow: "rgba(255, 196, 120, 0.5)" },
   ditto: { body: "#7d4fd0", hi: "#c9a8ff", glow: "rgba(190, 140, 255, 0.55)" },
   droid: { body: "#4f5868", hi: "#b5c0d0", glow: "rgba(130, 200, 255, 0.5)" },
+  visi: { body: "#3b4fc8", hi: "#9fd8ff", glow: "rgba(160, 205, 255, 0.55)" },
 };
 
 export function meldPalette(skin: string): MeldPalette {

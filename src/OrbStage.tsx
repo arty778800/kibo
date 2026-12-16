@@ -4,7 +4,7 @@
 // orb sits quietly (15 fps after two quiet minutes), so the ribbons always drift. Only while
 // hidden, away, locked or under reduced motion is the last frame held.
 
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { PcStatus } from "./api";
 import { beginDragOrClick } from "./drag";
@@ -26,8 +26,12 @@ const DEEP_IDLE_FPS = 15;
 /** Pointer activity keeps the full frame rate for this long. */
 const POINTER_HOLD_MS = 1500;
 const TIP_DELAY_MS = 450;
+/** Reduced motion: frames allowed after a change of mood, so a companion drawn still can show the new state. */
+const REDUCED_BURST_MS = 1500;
 /** Turns of hue (0..1) that move the orb's palette toward purple while thinking. */
 const THINKING_HUE = 0.08;
+
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 type Pace = "full" | "idle" | "deep" | "sleep";
 type SphereProps = ComponentProps<typeof OrbSphere>;
@@ -116,7 +120,10 @@ export function OrbStage({
   const [, setPace] = useState<Pace>("idle");
   const [level, setLevel] = useState(0);
   const [boost, setBoost] = useState(0);
-  const reduce = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  // v0.9.6 (after visi): follows the system setting live instead of reading it once at launch.
+  const reduce = useReducedMotion();
+  /** Reduced motion holds the frame; after a change of mood a moment of frames lets a still-drawn companion arrive. */
+  const stillBurstUntil = useRef(0);
   const builtin = character.type === "builtin";
   const [bouncing, setBouncing] = useState(false);
   const [poke, setPoke] = useState(0);
@@ -219,7 +226,7 @@ export function OrbStage({
         now - pointerAt.current < POINTER_HOLD_MS;
       if (busy) activeAt.current = now;
       let next: Pace;
-      if (l.paused || document.hidden || reduce) next = "sleep";
+      if (l.paused || document.hidden || (reduce && now > stillBurstUntil.current)) next = "sleep";
       else if (busy) next = "full";
       else if (now - activeAt.current > DEEP_IDLE_AFTER_MS) next = "deep";
       else next = "idle";
@@ -244,6 +251,12 @@ export function OrbStage({
       setFrameCap(0);
     };
   }, [reduce]);
+
+  // Reduced motion: let frames through briefly on each change so the new state is drawn, then hold again.
+  useEffect(() => {
+    if (!reduce) return;
+    stillBurstUntil.current = performance.now() + REDUCED_BURST_MS;
+  }, [reduce, mood, character.id]);
 
   // Mic or voice level, sampled 15 times a second only while listening or talking.
   useEffect(() => {
@@ -311,7 +324,8 @@ export function OrbStage({
             character={character}
             state={characterState(mood, bouncing, wander.state)}
             facing={flyer ? flyFacing : wander.facing}
-            paused={paused || reduce}
+            paused={paused}
+            reduced={reduce}
             error={mood === "error"}
           />
         ) : hasWebgl2 ? (
@@ -396,4 +410,17 @@ function characterState(mood: Mood, bouncing: boolean, wandering: StateName): St
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
+}
+
+/** True while the system asks for reduced motion. Follows changes to the setting. */
+function useReducedMotion() {
+  const [reduce, setReduce] = useState(() => window.matchMedia(REDUCED_MOTION).matches);
+  useEffect(() => {
+    const media = window.matchMedia(REDUCED_MOTION);
+    const update = () => setReduce(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return reduce;
 }

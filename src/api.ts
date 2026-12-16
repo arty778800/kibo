@@ -34,6 +34,8 @@ export interface Settings {
   skin: string;
   /** Companion size in percent, 50..200 step 10 (default 100). */
   companionScale: number;
+  /** v0.9.6: which of Visi's seven figures the Visi companion shows. */
+  visiFigure?: string;
   muted: boolean;
   aboutMe: string;
   voiceId: string;

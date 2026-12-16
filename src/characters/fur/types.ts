@@ -41,6 +41,8 @@ export interface FluffyController {
   ball(on: boolean): void;
   /** v0.8.32: a soft pulsing rim glow while listening (cool) or talking (warm); null turns it off. */
   glow(kind: GlowKind | null): void;
+  /** v0.9.6: the spoken reply's loudness, 0..1, while talking; null when it stops. Smoothed inside. */
+  voice?(level: number | null): void;
   hop(): void;
   wave(): void;
   spin(): void;

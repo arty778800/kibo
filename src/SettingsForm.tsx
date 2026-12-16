@@ -10,6 +10,7 @@ import {
   fluffyPlay,
   fluffyPreview,
 } from "./characters/FluffyFigure";
+import { DEFAULT_VISI_FIGURE, VISI_FEELINGS, VISI_FIGURES, setVisiFigure, visiPlay } from "./characters/VisiFigure";
 import { clearHistory, errorText, getSettings, quitApp, saveSettings, type Settings } from "./api";
 import { ActionsEditor } from "./ActionsEditor";
 import { LocalModelSettings, MeldSetting } from "./LocalModelSettings";
@@ -401,6 +402,43 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
                   <legend className="set-label">Preview feelings</legend>
                   <p className="set-hint">Plays each feeling on your companion in turn, then the fur ball it curls into while Sidekix thinks.</p>
                   <FluffyPreviewControl />
+                </fieldset>
+              )}
+              {characterById(settings.skin || DEFAULT_CHARACTER).type === "visi" && (
+                <fieldset className="character-picker">
+                  <legend className="set-label">Look</legend>
+                  <p className="set-hint">Visi comes in seven figures. Its colours follow its feelings.</p>
+                  <div role="radiogroup" aria-label="Visi look" className="character-options">
+                    {VISI_FIGURES.map((figure) => (
+                      <label key={figure} className="character-option">
+                        <input
+                          type="radio"
+                          name="visi-figure"
+                          value={figure}
+                          checked={(settings.visiFigure || DEFAULT_VISI_FIGURE) === figure}
+                          onChange={() => {
+                            setVisiFigure(figure);
+                            patch({ visiFigure: figure });
+                            void saveSettings({ ...settings, visiFigure: figure }).then(onSaved).catch(() => undefined);
+                          }}
+                        />
+                        <span className="character-name">{figure[0].toUpperCase() + figure.slice(1)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+              {characterById(settings.skin || DEFAULT_CHARACTER).type === "visi" && (
+                <fieldset className="character-picker">
+                  <legend className="set-label">Feelings</legend>
+                  <p className="set-hint">Play one on Visi. It watches your cursor; click it to startle it, double-click to delight it.</p>
+                  <div className="fluffy-play">
+                    {VISI_FEELINGS.map((feeling) => (
+                      <button key={feeling} type="button" onClick={() => visiPlay(feeling)}>
+                        {feeling[0].toUpperCase() + feeling.slice(1)}
+                      </button>
+                    ))}
+                  </div>
                 </fieldset>
               )}
               <MeldSetting settings={settings} patch={patch} />

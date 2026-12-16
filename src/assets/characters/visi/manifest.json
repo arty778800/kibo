@@ -1,0 +1,16 @@
+{
+  "id": "visi",
+  "name": "Visi",
+  "type": "visi",
+  "description": "A glowing figure with two bright eyes whose colours, spikes and posture follow its feelings. It nods while you talk, gathers into a ball while it works, moves with its voice and watches your cursor. Seven looks in Settings.",
+  "credits": "Visi by Josh Kim (github.com/joshkim456/visi), MIT license.",
+  "visiSize": 188,
+  "footY": 0.9,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {},
+    "thinking": {},
+    "talking": {}
+  }
+}

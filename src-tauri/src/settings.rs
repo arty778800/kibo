@@ -60,6 +60,9 @@ fn default_panel_height() -> u32 {
 
 /// The default companion (v0.9.0: Art, the flagship).
 pub const DEFAULT_SKIN: &str = "art";
+/// v0.9.6: the Visi companion's looks (visi-react's figures) and the one it starts with.
+pub const VISI_FIGURES: &[&str] = &["keeper", "visitor", "sprout", "sentinel", "lantern", "flame", "warden"];
+pub const DEFAULT_VISI_FIGURE: &str = "visitor";
 /// Companions that no longer ship; a saved choice of one of these falls back to `DEFAULT_SKIN`.
 const REMOVED_SKINS: &[&str] = &[
     "question-block", "mikan", "usagi", "kuma", "neko", "maru", "sankaku", "hoshi", "shikaku", "kokoro",
@@ -132,6 +135,8 @@ pub struct Settings {
     pub skin: String,
     /// Companion size in percent, 50..=200 in steps of 10 (Settings > Companion size).
     pub companion_scale: u32,
+    /// v0.9.6: which of Visi's seven figures the Visi companion shows (Settings > Companion > Look).
+    pub visi_figure: String,
     // v0.8.34: the "Say 'Grok'" wake word is gone. An old settings.json that still has
     // "wakeWord" loads fine: serde ignores keys the struct no longer has.
     /// When true, replies stay text. Nothing is spoken.
@@ -218,6 +223,7 @@ impl Default for Settings {
             brain_token: String::new(),
             skin: DEFAULT_SKIN.into(),
             companion_scale: 100,
+            visi_figure: DEFAULT_VISI_FIGURE.into(),
             muted: false,
             about_me: String::new(),
             voice_id: DEFAULT_VOICE.to_string(),
@@ -314,6 +320,8 @@ impl Settings {
             skin
         };
         self.companion_scale = ((self.companion_scale.clamp(50, 200) + 5) / 10 * 10).clamp(50, 200);
+        let figure = self.visi_figure.trim().to_ascii_lowercase();
+        self.visi_figure = if VISI_FIGURES.contains(&figure.as_str()) { figure } else { DEFAULT_VISI_FIGURE.into() };
         self.about_me = self.about_me.trim().chars().take(2000).collect();
         self.user_name = self.user_name.trim().chars().take(80).collect();
         self.talk_mode = if self.talk_mode.trim() == "toggle" {
@@ -665,7 +673,7 @@ mod tests {
 
     #[test]
     fn ditto_and_droid_are_kept_as_the_companion() {
-        for id in ["art", "ditto", "droid", "tama", "grok-bot"] {
+        for id in ["art", "ditto", "droid", "tama", "grok-bot", "visi"] {
             let settings = Settings { skin: format!(" {} ", id.to_uppercase()), ..Settings::default() }.normalized();
             assert_eq!(settings.skin, id, "{id} is a shipping companion and must not fall back");
         }
@@ -674,6 +682,20 @@ mod tests {
         assert_eq!(DEFAULT_SKIN, "art", "Art is the flagship default");
         let blank = Settings { skin: String::new(), ..Settings::default() }.normalized();
         assert_eq!(blank.skin, "art");
+    }
+
+    #[test]
+    fn the_visi_look_is_one_of_its_seven_figures() {
+        assert_eq!(Settings::default().normalized().visi_figure, "visitor");
+        for figure in VISI_FIGURES {
+            let settings = Settings { visi_figure: format!(" {} ", figure.to_uppercase()), ..Settings::default() }.normalized();
+            assert_eq!(settings.visi_figure, *figure);
+        }
+        let unknown = Settings { visi_figure: "goblin".into(), ..Settings::default() }.normalized();
+        assert_eq!(unknown.visi_figure, DEFAULT_VISI_FIGURE);
+        // An older settings file has no visiFigure key.
+        let old: Settings = serde_json::from_str(r#"{"skin":"visi"}"#).unwrap();
+        assert_eq!(old.normalized().visi_figure, "visitor");
     }
 
     #[test]

@@ -8,6 +8,22 @@
 import { CHARACTER_IDS, characterDef, type CharacterDef } from "./characters";
 import { buildMesh, type FurMesh } from "./mesh";
 import { chain, clamp, identity, invert, lookAt, mix, perspective, rotationX, rotationY, rotationZ, scaling, smoothstep, transformPoint, translation, type Mat4, type Vec3 } from "./math";
+
+// v0.9.6, after visi (github.com/joshkim456/visi, MIT): blink lids, eye-led gaze and voice smoothing.
+/** How long the lids are told to stay shut for one blink, and how fast they close and open (per second). */
+const BLINK_SHUT_S = 0.11;
+const LID_SHUT_RATE = 30;
+const LID_OPEN_RATE = 12;
+/** The eyes close this share of the gap to their target each second (exponential, frame-rate independent). */
+const EYE_RATE = 12;
+/** The head's spring: angular frequency (2 pi x 1.7 Hz) and damping (just under critical, no wobble). */
+const HEAD_W = 2 * Math.PI * 1.7;
+const HEAD_DAMPING = 0.9;
+/** The voice follower: quick enough for syllables, damped so it doesn't flicker. */
+const VOICE_W = 2 * Math.PI * 6;
+const VOICE_DAMPING = 0.8;
+/** Springs step at most this long. */
+const SPRING_STEP = 1 / 120;
 import { GESTURES, MOODS, MOOD_NAMES, POSE_KEYS, REST, type Fx, type Pose } from "./moods";
 import { COVER_FS, COVER_VS, FACE_FS, FACE_VS, FUR_FS, FUR_VS, RING_FS, RING_VS, SKIN_FS, SKIN_VS, SPARK_FS, SPARK_VS } from "./shaders";
 import type { FluffyController, FluffyHooks, FluffyOptions, GlowKind } from "./types";
@@ -187,7 +203,14 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
   const gestures: { kind: string; t: number }[] = [];
   let blinkIn = 2 + Math.random() * 3;
   let blinkT = -1;
+  /** 1 open, 0 shut. v0.9.6 (after visi): the lids come down faster than they go up. */
+  let lid = 1;
   const look = { x: 0, y: 0, tx: 0, ty: 0, next: 1.5 };
+  /** v0.9.6 (after visi): the eyes lead and the head follows on a damped spring, so it arrives last. */
+  const head = { x: 0, y: 0, vx: 0, vy: 0 };
+  /** v0.9.6: the spoken reply's loudness (null: not talking) and a follower that smooths it. */
+  let voiceTarget: number | null = null;
+  const voice = { value: 0, speed: 0 };
   const finger = { nx: 0, ny: 0, inside: false, k: 0, p: [0, 0, 0] as Vec3, hit: false };
   let poke = { p: [0, 0, 0] as Vec3, age: -1 };
   let ballTarget = 0;
@@ -275,19 +298,39 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
     }
     if (blinkT >= 0) {
       blinkT += dt;
-      if (blinkT > 0.16) blinkT = -1;
+      if (blinkT > BLINK_SHUT_S) blinkT = -1;
     }
     look.next -= dt;
     if (look.next <= 0) {
-      look.tx = (Math.random() - 0.5) * 0.7;
-      look.ty = (Math.random() - 0.5) * 0.4;
+      const tx = (Math.random() - 0.5) * 0.7;
+      const ty = (Math.random() - 0.5) * 0.4;
+      // A big change of gaze often comes with a blink.
+      if (blinkT < 0 && Math.hypot(tx - look.tx, ty - look.ty) > 0.35 && Math.random() < 0.45) {
+        blinkT = 0;
+        blinkIn = Math.max(blinkIn, 1.4);
+      }
+      look.tx = tx;
+      look.ty = ty;
       look.next = 1.8 + Math.random() * 2.6;
     }
     const ftx = finger.inside ? clamp(finger.nx * 1.1, -1, 1) : look.tx;
     const fty = finger.inside ? clamp(finger.ny * 0.9, -1, 1) : look.ty;
-    const lk = 1 - Math.exp(-dt * 8);
+    const lk = 1 - Math.exp(-dt * EYE_RATE);
     look.x += (ftx - look.x) * lk;
     look.y += (fty - look.y) * lk;
+    // The head chases the same point on a spring of its own, in small equal steps so it is steady at any frame rate.
+    const steps = Math.max(1, Math.ceil(dt / SPRING_STEP));
+    for (let i = 0; i < steps; i++) {
+      const h = dt / steps;
+      head.vx = (head.vx + HEAD_W * HEAD_W * (ftx - head.x) * h) / (1 + 2 * HEAD_DAMPING * HEAD_W * h);
+      head.vy = (head.vy + HEAD_W * HEAD_W * (fty - head.y) * h) / (1 + 2 * HEAD_DAMPING * HEAD_W * h);
+      head.x += head.vx * h;
+      head.y += head.vy * h;
+      const to = voiceTarget ?? 0;
+      voice.speed = (voice.speed + VOICE_W * VOICE_W * (to - voice.value) * h) / (1 + 2 * VOICE_DAMPING * VOICE_W * h);
+      voice.value += voice.speed * h;
+    }
+    lid += ((blinkT >= 0 ? 0 : 1) - lid) * (1 - Math.exp(-dt * (blinkT >= 0 ? LID_SHUT_RATE : LID_OPEN_RATE)));
     finger.k += ((finger.inside && finger.hit ? 1 : 0) - finger.k) * (1 - Math.exp(-dt * 10));
 
     // pose: rest -> feeling -> crossfade -> gestures
@@ -326,7 +369,14 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
       const add = def.add(g.t);
       for (const k of POSE_KEYS) if (add[k] !== undefined) p[k] = k === "eyeCurve" ? Math.max(p[k], add[k]!) : p[k] + add[k]!;
     }
-    if (blinkT >= 0 && p.eyeCurve < 0.5) p.eyeTop = mix(p.eyeTop, p.eyeBottom, Math.sin((blinkT / 0.16) * Math.PI));
+    // Voice: the mouth opens and the body bobs a little with each word.
+    const v = Math.max(0, voice.value);
+    if (v > 0.001) {
+      p.mouthH += 0.065 * v;
+      p.mouthW += 0.015 * v;
+      p.dy += 0.022 * v;
+    }
+    if (lid < 0.999 && p.eyeCurve < 0.5) p.eyeTop = mix(p.eyeBottom, p.eyeTop, lid);
     p.eyeTop = Math.max(p.eyeTop, p.eyeBottom);
     pose = p;
     curMouth = mouth;
@@ -395,8 +445,9 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
     const hover = style === "bot" ? 0.035 * Math.sin(time * 1.8) * (1 - ball) : style === "spirit" ? 0.025 * Math.sin(time * 1.5) * (1 - ball) : 0;
     M = chain(
       translation(shake + sway, F + p.dy + dropY + hover, 0),
-      rotationY(p.yaw + p.lookX * 0.12),
-      rotationX(p.pitch - p.lookY * 0.08),
+      // The head's share of the look comes from the slower spring; a feeling's own look stays as it was.
+      rotationY(p.yaw + (p.lookX - look.x + head.x) * 0.12),
+      rotationX(p.pitch - (p.lookY - look.y + head.y) * 0.08),
       rotationZ(p.roll),
       scaling(sxz, sy, sxz),
       translation(0, -F, 0),
@@ -795,6 +846,9 @@ export function createFluffy(host: HTMLElement, options: FluffyOptions = {}, hoo
     },
     glow(kind) {
       glowKind = kind;
+    },
+    voice(level) {
+      voiceTarget = level === null ? null : clamp(level, 0, 1);
     },
     hop: () => gesture("hop"),
     wave: () => gesture("wave"),

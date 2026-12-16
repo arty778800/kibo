@@ -2,6 +2,12 @@
 
 All notable changes to Sidekix. Versions follow the app version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
 
+## [Unreleased]
+
+- **Visi, a sixth companion.** [Visi](https://github.com/joshkim456/visi) by Josh Kim (MIT, through the `visi-react` package) joins the crew: a glowing figure whose colours, spikes and posture follow its feelings. It listens with a curious look and small nods, thinks, gathers into a ball during a long tool run and opens back up when the answer starts, moves with the spoken reply (an accent on loud syllables), looks delighted with an up-nod when a reply finishes and deflated on an error, and watches your cursor. Click it to startle it, double-click to delight it. **Settings > Companion** offers its seven looks (Keeper, Visitor, Sprout, Sentinel, Lantern, Flame, Warden; Visitor by default) and buttons for its eleven feelings. The look is saved as `visiFigure`.
+- **Smoother companions (techniques from Visi).** Art, Tama, Ditto and Droid now blink with lids that close quickly and open more slowly, sometimes blink when their gaze jumps, and look with their eyes first while the head follows on a damped spring. While a reply is spoken their mouth and a small bob follow the voice level, smoothed by a spring. Their designs are unchanged.
+- **Reduced motion follows the system setting live.** Turning reduced motion on or off no longer needs a restart; Visi draws each state still under reduced motion and gets a moment of frames on each change.
+
 ## [0.9.5] - 2026-12-15
 
 - **Local models.** **Settings > Account** has a **Local model** section under the xAI API key: turn on **Use a local model**, pick LM Studio (`http://localhost:1234/v1`), Ollama (`http://localhost:11434/v1`) or a custom OpenAI-compatible address (including another computer on your network, for example `http://192.168.1.50:1234/v1`), optionally add an API key, click **Refresh** to list the server's models, pick one and click **Test**. While it's on, chat, context-chain questions and document questions stream from the local model's `/chat/completions` instead of xAI. Images are sent when the model accepts them; if it doesn't, the question is retried without them with a note. If the server reports the model's context length, attached context is sized to fit it. Voice still uses xAI, so talking and spoken replies need an xAI key. On first launch, **I'll use a local model** lets you skip entering a key. Settings are saved with the rest of your settings.
