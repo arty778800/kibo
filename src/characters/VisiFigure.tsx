@@ -223,9 +223,16 @@ export function VisiFigure({
       const y = (event.clientY - box.top) / box.height;
       return x > 0.22 && x < 0.78 && y > 0.12 && y < foot;
     };
+    // A click (not the start of a drag) startles it for a moment.
+    let pressed: { x: number; y: number; t: number } | null = null;
     const down = (event: PointerEvent) => {
-      if (event.button !== 0 || !live.current.running || !inside(event)) return;
-      if (live.current.state !== "idle" || live.current.error) return;
+      pressed = event.button === 0 && inside(event) ? { x: event.clientX, y: event.clientY, t: performance.now() } : null;
+    };
+    const up = (event: PointerEvent) => {
+      const p = pressed;
+      pressed = null;
+      if (!p || !live.current.running || live.current.error || live.current.state !== "idle") return;
+      if (Math.abs(event.clientX - p.x) + Math.abs(event.clientY - p.y) > 6 || performance.now() - p.t > 400) return;
       visi.feel("startled", { hold: 0.7, over: 0.2 });
     };
     const double = (event: MouseEvent) => {
@@ -233,9 +240,11 @@ export function VisiFigure({
       visi.feel("delighted", { hold: 2, over: 0.3 });
     };
     window.addEventListener("pointerdown", down, { passive: true, capture: true });
+    window.addEventListener("pointerup", up, { passive: true, capture: true });
     window.addEventListener("dblclick", double, { passive: true, capture: true });
     return () => {
       window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
       window.removeEventListener("dblclick", double, true);
     };
   }, [visi, foot]);
