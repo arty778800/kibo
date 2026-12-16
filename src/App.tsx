@@ -235,6 +235,8 @@ export default function App() {
   const tabStore = useRef(new Map<string, UiMessage[]>());
   const streamTab = useRef<string | null>(null);
   const requestIds = useRef(0);
+  /** v0.9.6: per request, ends the chat's wait at once when Stop is pressed. */
+  const stopWaiters = useRef(new Map<number, () => void>());
   const replies = useRef(0);
   const historyReady = useRef(false);
   const recording = useRef(false);
@@ -276,14 +278,24 @@ export default function App() {
   /** The checklist's Stop: cancels the reply in flight, or drops the capture in progress. */
   function stopJob() {
     const current = jobRef.current;
+    // v0.9.6: Stop always ends the reply in the chat too, even if the Rust side is stuck.
+    const release = (id: number) => {
+      const wake = stopWaiters.current.get(id);
+      stopWaiters.current.delete(id);
+      wake?.();
+    };
     if (!current || current.finished) {
       // A plain chat reply has no checklist request id stored; cancel the latest one.
-      if (busyRef.current && requestIds.current > 0) void cancelRequest(requestIds.current).catch(() => undefined);
+      if (busyRef.current && requestIds.current > 0) {
+        void cancelRequest(requestIds.current).catch(() => undefined);
+        release(requestIds.current);
+      }
       return;
     }
     setJob({ ...current, stopped: true });
     if (current.requestId !== undefined) {
       void cancelRequest(current.requestId).catch(() => undefined);
+      release(current.requestId);
     } else {
       endJob(false, true);
     }
@@ -900,22 +912,8 @@ export default function App() {
         content: message.apiContent ?? message.content,
         imageDataUrl: message.shotTitle ? message.imageDataUrl : undefined,
       }));
-    // v0.9.1: stuck to windows, the question goes with their live content (not stored in the
-    // thread, so follow-ups always get the current content instead of piling up old copies).
-    let chainCtx: ReturnType<typeof buildChainContext> | null = null;
-    if (!picture && !extra && chainRef.current.length) {
-      busyRef.current = true;
-      await freshenChain();
-      chainCtx = buildChainContext(chainRef.current);
-    }
-    const docCtx = !extra ? buildDocContext(docsRef.current) : null;
-    const lead = [docCtx, chainCtx?.text].filter(Boolean).join("\n\n");
-    const user: ChatMessage = {
-      role: "user",
-      content: lead ? `${lead}\n\nMy question: ${content}` : (extra?.apiContent ?? content),
-      imageDataUrl: picture || chainCtx?.image || undefined,
-    };
-    const next = [...prior, user].slice(-24);
+    // v0.9.6: the question shows in the chat right away, before any window re-read, and the
+    // reply is marked busy from the start so nothing can leave it half set up.
     writeTab(tid, [
       ...tabMessages(tid),
       {
@@ -938,11 +936,35 @@ export default function App() {
     const requestId = requestIds.current;
     const running = jobRef.current;
     if (running) setJob({ ...running, requestId });
+    // Stop ends the wait here even if the Rust side never answers.
+    let stopWait = () => {};
+    const stoppedEarly = new Promise<never>((_, reject) => {
+      stopWait = () => reject(new Error(STOPPED));
+    });
+    stoppedEarly.catch(() => undefined);
+    stopWaiters.current.set(requestId, stopWait);
+    let dead = false;
     let writing = false;
     let toolSteps = 0;
     fluffyWriting(false);
     try {
-      await askGrok(requestId, next, !opts?.noResearch && wantsResearch(content), (piece) => {
+      // v0.9.1: stuck to windows, the question goes with their live content (not stored in the
+      // thread, so follow-ups always get the current content instead of piling up old copies).
+      let chainCtx: ReturnType<typeof buildChainContext> | null = null;
+      if (!picture && !extra && chainRef.current.length) {
+        await Promise.race([freshenChain(), stoppedEarly]);
+        chainCtx = buildChainContext(chainRef.current);
+      }
+      const docCtx = !extra ? buildDocContext(docsRef.current) : null;
+      const lead = [docCtx, chainCtx?.text].filter(Boolean).join("\n\n");
+      const user: ChatMessage = {
+        role: "user",
+        content: lead ? `${lead}\n\nMy question: ${content}` : (extra?.apiContent ?? content),
+        imageDataUrl: picture || chainCtx?.image || undefined,
+      };
+      const next = [...prior, user].slice(-24);
+      await Promise.race([stoppedEarly, askGrok(requestId, next, !opts?.noResearch && wantsResearch(content), (piece) => {
+        if (dead) return;
         if (!writing) {
           writing = true;
           fluffyWriting(true);
@@ -956,9 +978,11 @@ export default function App() {
           writeTab(tid, copy);
         }
       }, (text) => {
+        if (dead) return;
         setStatusLine(text);
         if (!writing && /search|research/i.test(text)) step("research", "Researching");
       }, (sources) => {
+        if (dead) return;
         const copy = [...tabMessages(tid)];
         const last = copy[copy.length - 1];
         if (last?.role === "assistant") {
@@ -968,17 +992,21 @@ export default function App() {
       }, {
         context: contextRefs(tid),
         onStep: (label) => {
+          if (dead) return;
           toolSteps += 1;
           writing = false;
           fluffyWriting(false);
           step(`tool-${toolSteps}`, label);
         },
         onOutput: (doc) => {
+          if (dead) return;
           const ext = doc.name.split(".").pop()?.toLowerCase() ?? "";
           const kind = ext === "md" || ext === "markdown" ? "markdown" : /^(txt|text|log|csv|tsv)$/.test(ext) ? "text" : "code";
           addToTray("outputs", { kind, name: doc.name, size: doc.size, path: doc.path, text: textPreview(doc.preview) }, tid);
         },
-      });
+      })]);
+      dead = true;
+      stopWaiters.current.delete(requestId);
       setStatusLine("");
       endJob(true);
       const copy = [...tabMessages(tid)];
@@ -1008,6 +1036,8 @@ export default function App() {
         }
       }
     } catch (err) {
+      dead = true;
+      stopWaiters.current.delete(requestId);
       setStatusLine("");
       const stopped = errorText(err) === STOPPED || !!jobRef.current?.stopped;
       endJob(false, stopped);

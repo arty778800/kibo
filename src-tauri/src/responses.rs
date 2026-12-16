@@ -162,6 +162,16 @@ pub fn instructions(settings: &Settings, research: bool, workspace: &str, contex
 }
 
 /// v0.8.24: tell Grok about the rules in Settings > Permissions and switched-off tools.
+/// The permission notes and, unless "Use windows" is off, the window engagement skill note.
+/// v0.9.6 fix: the permissions lock is taken once, in its own scope. Locking it twice in one
+/// expression (the guard of the first lock lives to the end of the statement) deadlocked every
+/// request before it reached xAI, so the chat sat on "Sending to Grok" forever.
+fn permission_guide(perms: &std::sync::Mutex<crate::perms::Permissions>) -> String {
+    let perms = perms.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let skill = if perms.tool_off(crate::engage::ACT) { "" } else { crate::engage::SKILL_NOTE };
+    permission_notes(&perms) + skill
+}
+
 fn permission_notes(perms: &crate::perms::Permissions) -> String {
     use crate::perms::{ReadRule, ReplaceRule, WriteRule};
     let mut notes = Vec::new();
@@ -269,9 +279,8 @@ pub async fn ask(
     let ctx = ToolCtx::new(host, &context);
     let connectors = crate::mcp::offer(&host.config_dir()).await;
     let guide = instructions(settings, research, &crate::files::plain(&ctx.workspace), &context)
-        + &permission_notes(&ctx.perms.lock().unwrap())
-        + &connector_notes(&connectors)
-        + if ctx.perms.lock().unwrap().tool_off(crate::engage::ACT) { "" } else { crate::engage::SKILL_NOTE };
+        + &permission_guide(&ctx.perms)
+        + &connector_notes(&connectors);
 
     for round in 0..MAX_ROUNDS {
         let mut body = json!({
@@ -539,6 +548,20 @@ pub async fn test_api_key(key: String) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regression: building the instructions must not lock the permissions twice (that hung forever).
+    #[test]
+    fn permission_guide_returns_without_deadlock() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let perms = std::sync::Mutex::new(crate::perms::Permissions::default());
+            let text = permission_guide(&perms);
+            let again = permission_guide(&perms);
+            let _ = tx.send((text, again));
+        });
+        let (text, again) = rx.recv_timeout(Duration::from_secs(5)).expect("permission_guide deadlocked");
+        assert_eq!(text, again);
+    }
 
     #[test]
     fn reads_a_text_delta_and_a_citation() {
