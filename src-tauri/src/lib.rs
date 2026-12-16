@@ -14,6 +14,7 @@ mod connectors;
 mod circle;
 #[cfg(target_os = "windows")]
 mod dropfix;
+mod engage;
 mod files;
 mod fullscreen;
 mod help;

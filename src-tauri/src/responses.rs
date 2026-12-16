@@ -270,7 +270,8 @@ pub async fn ask(
     let connectors = crate::mcp::offer(&host.config_dir()).await;
     let guide = instructions(settings, research, &crate::files::plain(&ctx.workspace), &context)
         + &permission_notes(&ctx.perms.lock().unwrap())
-        + &connector_notes(&connectors);
+        + &connector_notes(&connectors)
+        + if ctx.perms.lock().unwrap().tool_off(crate::engage::ACT) { "" } else { crate::engage::SKILL_NOTE };
 
     for round in 0..MAX_ROUNDS {
         let mut body = json!({
@@ -326,7 +327,13 @@ pub async fn ask(
                     pictures.extend(images.into_iter().map(|(mime, data)| (format!("{} · {}", target.server_name, target.tool), mime, data)));
                     text
                 }
-                None => tools::run(&ctx, &call.name, &call.arguments).await,
+                None => {
+                    let text = tools::run(&ctx, &call.name, &call.arguments).await;
+                    // v0.9.6: a window picture from the window engagement skill.
+                    let taken: Vec<(String, String)> = std::mem::take(&mut *ctx.pictures.lock().unwrap());
+                    pictures.extend(taken.into_iter().map(|(mime, data)| (format!("Sidekix · {}", call.name), mime, data)));
+                    text
+                }
             };
             outputs.push(json!({
                 "type": "function_call_output",

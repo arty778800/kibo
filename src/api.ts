@@ -324,7 +324,8 @@ export interface ContextRef {
 export interface PermissionAsk {
   key: number;
   requestId: number;
-  action: "read" | "write" | "overwrite" | "mcp";
+  /** v0.9.6: "window" = the window engagement skill wants to click and type in a window. */
+  action: "read" | "write" | "overwrite" | "mcp" | "window";
   tool: string;
   path: string;
   /** The folder "Always allow" covers; empty when not offered. */

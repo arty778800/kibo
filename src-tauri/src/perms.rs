@@ -165,6 +165,8 @@ const TOOL_LABELS: &[(&str, &str, &str)] = &[
     ("search_files", "Search files", "Find files by name or by text inside them."),
     ("open_app", "Open apps", "Launch an installed program."),
     ("open_url", "Open web pages", "Open a page in the browser."),
+    ("window_look", "Look at windows", "See a window on your screen to find what to click or type."),
+    ("window_act", "Use windows", "Click, type, press keys and scroll inside a window you have open, after you allow it."),
 ];
 
 #[derive(Debug, Serialize)]

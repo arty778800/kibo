@@ -186,6 +186,17 @@ pub const TOOLS: &[ToolSpec] = &[
             "required": ["name"]
         }),
     },
+    // v0.9.6: the window engagement skill (engage.rs).
+    ToolSpec {
+        name: crate::engage::LOOK,
+        description: crate::engage::LOOK_DESCRIPTION,
+        parameters: crate::engage::look_parameters,
+    },
+    ToolSpec {
+        name: crate::engage::ACT,
+        description: crate::engage::ACT_DESCRIPTION,
+        parameters: crate::engage::act_parameters,
+    },
 ];
 
 /// The function tools in the Responses API shape.
@@ -218,6 +229,10 @@ pub struct ToolCtx<'a> {
     verdict: Mutex<Option<&'static str>>,
     /// write_file found the file already there.
     existed: Mutex<bool>,
+    /// v0.9.6: windows the user allowed window_act in during this request.
+    pub(crate) engaged: Mutex<Vec<isize>>,
+    /// v0.9.6: pictures a tool took (mime, base64) for the next round, so Grok can see them.
+    pub(crate) pictures: Mutex<Vec<(String, String)>>,
 }
 
 impl<'a> ToolCtx<'a> {
@@ -230,7 +245,7 @@ impl<'a> ToolCtx<'a> {
             .filter_map(|file| std::fs::canonicalize(&file.path).ok())
             .collect();
         let perms = load_permissions(&host.config_dir());
-        ToolCtx { host, workspace, context, perms: std::sync::Mutex::new(perms), verdict: Mutex::default(), existed: Mutex::new(false) }
+        ToolCtx { host, workspace, context, perms: std::sync::Mutex::new(perms), verdict: Mutex::default(), existed: Mutex::new(false), engaged: Mutex::default(), pictures: Mutex::default() }
     }
 
     fn verdict(&self, word: &'static str) {
@@ -266,6 +281,8 @@ pub async fn run(ctx: &ToolCtx<'_>, name: &str, arguments: &str) -> String {
             ctx.host.status(&out);
             Ok(out)
         }
+        crate::engage::LOOK => crate::engage::look(ctx, &args).await,
+        crate::engage::ACT => crate::engage::act(ctx, &args).await,
         _ => Err(format!("Sidekix does not have a tool named {name}.")),
         }
     };
@@ -273,7 +290,7 @@ pub async fn run(ctx: &ToolCtx<'_>, name: &str, arguments: &str) -> String {
         Ok(_) => "ok".to_string(),
         Err(err) => err.chars().take(160).collect(),
     };
-    let target = ["path", "folder", "url", "name"].iter().map(|k| text(k)).find(|v| !v.is_empty()).unwrap_or_default();
+    let target = ["path", "folder", "url", "name", "window"].iter().map(|k| text(k)).find(|v| !v.is_empty()).unwrap_or_default();
     // v0.8.27: the log gets a file name or a web host, never a full path or a whole URL.
     let shown = if target.starts_with("http://") || target.starts_with("https://") {
         target.split('/').nth(2).unwrap_or("").to_string()
@@ -295,6 +312,8 @@ pub async fn run(ctx: &ToolCtx<'_>, name: &str, arguments: &str) -> String {
             "write_file" => if args.get("overwrite").and_then(Value::as_bool).unwrap_or(false) && *ctx.existed.lock().unwrap() { "overwrite" } else { "write" },
             "list_dir" => "list",
             "search_files" => "search",
+            crate::engage::LOOK => "look",
+            crate::engage::ACT => "window",
             other => other,
         };
         ctx.host.activity(Activity { at: now_ms(), action: action.to_string(), tool: name.to_string(), path: target, result: result_word.to_string() });

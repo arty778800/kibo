@@ -7,6 +7,7 @@ const VERB: Record<PermissionAsk["action"], string> = {
   write: "create",
   overwrite: "replace",
   mcp: "use",
+  window: "use",
 };
 
 export function PermissionCards({ asks, onAnswer }: { asks: PermissionAsk[]; onAnswer: (key: number, decision: "allow" | "always" | "deny") => void }) {
@@ -14,6 +15,27 @@ export function PermissionCards({ asks, onAnswer }: { asks: PermissionAsk[]; onA
   return (
     <div className="perm-stack" role="region" aria-label="Permission requests">
       {asks.map((ask) => {
+        if (ask.action === "window") {
+          // v0.9.6: the window engagement skill wants to click and type in a window. Allow covers
+          // that window until this request ends; there is no "always" for it.
+          return (
+            <div key={ask.key} className="perm-card" role="alertdialog" aria-label={`Allow Grok to click and type in ${ask.path}?`}>
+              <div className="perm-title">
+                Allow Grok to click and type in <b>{ask.path}</b>?
+              </div>
+              <div className="perm-path">{ask.server ? `${ask.server} · ` : ""}Only inside this window, until this request ends. Nothing is downloaded or installed.</div>
+              {ask.args ? <pre className="perm-args">{ask.args}</pre> : null}
+              <div className="perm-buttons">
+                <button type="button" className="perm-allow" onClick={() => onAnswer(ask.key, "allow")}>
+                  Allow
+                </button>
+                <button type="button" className="perm-deny" onClick={() => onAnswer(ask.key, "deny")}>
+                  Deny
+                </button>
+              </div>
+            </div>
+          );
+        }
         if (ask.action === "mcp") {
           // v0.8.26: a connector (MCP) tool: server, tool and the arguments Grok wants to send.
           return (

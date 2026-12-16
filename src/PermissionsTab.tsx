@@ -48,6 +48,8 @@ const ACTION: Record<string, string> = {
   open_app: "Open app",
   open_url: "Open page",
   mcp: "Connector",
+  look: "Look at window",
+  window: "Use window",
 };
 
 const RESULT: Record<string, string> = {
