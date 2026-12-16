@@ -22,6 +22,7 @@ Hold **Right Shift** anywhere and just talk. No tabs. No copy-pasting. No losing
 
 - 🎙️ **Hold Right Shift anywhere to talk.** Sidekix listens only while the key is held, and Grok answers out loud with xAI text-to-speech. No wake word, no window switching. A quick tap still types a capital letter.
 - 🪽 **5 original live 3D companions.** **Art** (the flagship winged celestial spirit with a glowing starlight core, halo ring and orbiting spark), **Grok Bot**, **Tama**, **Ditto** and **Droid**, rendered natively in WebGL2 with real-time mood and voice animation. Toss one across the screen and it curls into a ball, rolls and bounces.
+- ✨ **Tension (new in v0.9.6).** A seventh companion: the live Tension mesh from Hunter Tyler's Motion Lab, a woven wire sheet that folds, rises with your voice, races while Sidekix thinks and lifts under your cursor.
 - ✨ **Visi (new in v0.9.6).** A sixth companion: [Visi](https://github.com/joshkim456/visi) by Josh Kim, a glowing figure whose colours, spikes and posture follow its feelings. It nods while you talk, gathers into a ball while Sidekix works, moves with the spoken reply and watches your cursor. Pick one of its seven looks in **Settings > Companion**.
 - 👀 **Sees what you see.** Hold **Ctrl+Shift** and circle anything on screen, or highlight text in any app for instant *Explain, Summarize, Translate or Rewrite*.
 - 🧲 **Snap to window + context chain (v0.9.3).** Drag a companion next to any app window and it melts into that window: it flows into a goo rim along the window's border in its own colours, with a little blob head peeking out on the edge, follows the window as it moves or resizes, and reads it (page or document text through UI Automation, or a picture when there's no text). Ask anything and it answers about that window, with no snipping or pasting. To add more windows, **drag them onto the melded window**: they stack behind it in a cascade, the goo rim wraps the whole stack, and they all go into one rolling context chain (drag one back out to remove it; Shift-drop and **+ Add window** work too; pull the blob out to let go); a badge shows how many are attached, and the oldest content is dropped first when the budget fills.
@@ -137,6 +138,7 @@ src-tauri/                Rust backend (Tauri 2)
 - [Tauri](https://tauri.app) (MIT / Apache-2.0): desktop shell.
 - **Liquid Glass UI** (MIT, Jakub Antalik) on **UI SDK** (`@ui-sdk`, Apache-2.0): glass menus and controls.
 - **designs.here** "Grain glow": the animated grain background behind the panel.
+- **Tension** by Hunter Tyler (Motion Lab, [@Huntxr_Tylxr](https://x.com/Huntxr_Tylxr)): the Tension companion, ported from the Motion Lab's live mesh.
 - **Visi** by Josh Kim ([github.com/joshkim456/visi](https://github.com/joshkim456/visi)): the Visi companion, drawn by the MIT-licensed `visi-react` package.
 - **Avatar Lab** by Stéphane Montlouis-Calixte ([avatars.bible-strong.app](https://avatars.bible-strong.app)): the Grok Bot companion and the MIT-licensed `@bible-strong/avatar-web` renderer.
 - **Kokonut UI** (Now Playing, MIT) and **SmoothUI** (Unlock Face ID, MIT): UI components.

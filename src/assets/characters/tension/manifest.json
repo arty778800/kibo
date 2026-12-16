@@ -1,0 +1,16 @@
+{
+  "id": "tension",
+  "name": "Tension",
+  "type": "tension",
+  "description": "A raised woven wire sheet from Hunter Tyler's Motion Lab. A wandering lift pulls it into a dome with rings of creased folds; it leans in while you talk, folds faster while it thinks, pulses with its voice, pops gold when a reply lands and lifts wherever your cursor goes.",
+  "credits": "Tension mesh from Motion Lab by Hunter Tyler (@Huntxr_Tylxr), ht-kinetic-motion-lab.",
+  "tensionSize": 184,
+  "footY": 0.9,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {},
+    "thinking": {},
+    "talking": {}
+  }
+}

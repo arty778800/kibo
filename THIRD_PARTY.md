@@ -66,6 +66,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Tension (Motion Lab by Hunter Tyler), the Tension companion
+
+The Tension companion (`src/characters/TensionFigure.tsx`, `src/characters/tension/fabric.ts`,
+`src/assets/characters/tension/`) is ported from the live "Tension" mesh in Hunter Tyler's Motion Lab
+(ht-kinetic-motion-lab, [@Huntxr_Tylxr](https://x.com/Huntxr_Tylxr)): its elastic lattice solver and cloth
+shader, adapted for companion size. No image or video files are included.
+
 ## Visi (`visi-react`), the Visi companion
 
 The Visi companion (`src/characters/VisiFigure.tsx`, `src/assets/characters/visi/`) is drawn by

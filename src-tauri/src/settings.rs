@@ -673,7 +673,7 @@ mod tests {
 
     #[test]
     fn ditto_and_droid_are_kept_as_the_companion() {
-        for id in ["art", "ditto", "droid", "tama", "grok-bot", "visi"] {
+        for id in ["art", "ditto", "droid", "tama", "grok-bot", "visi", "tension"] {
             let settings = Settings { skin: format!(" {} ", id.to_uppercase()), ..Settings::default() }.normalized();
             assert_eq!(settings.skin, id, "{id} is a shipping companion and must not fall back");
         }

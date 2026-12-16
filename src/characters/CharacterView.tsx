@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AvatarFigure } from "./AvatarFigure";
 import { FluffyFigure } from "./FluffyFigure";
 import { VisiFigure } from "./VisiFigure";
+import { TensionFigure } from "./TensionFigure";
 import { entryFor, type Character, type Motion, type StateName } from "./registry";
 
 /** Must match layout.rs / companion.ts: where the companion's feet rest in the window. */
@@ -25,7 +26,7 @@ interface CharacterViewProps {
   paused: boolean;
   /** Error flash: reuse the aura in red. */
   error?: boolean;
-  /** Reduced motion. Most companions hold their frame; Visi draws each state still instead. */
+  /** Reduced motion. Most companions hold their frame; Visi and Tension draw each state still instead. */
   reduced?: boolean;
 }
 
@@ -50,6 +51,13 @@ export function CharacterView({ character, state, facing, paused, error = false,
     return (
       <div className="char-stage" data-state={state}>
         <VisiFigure key={character.id} character={character} state={state} running={visible && !paused} still={reduced} error={error} />
+      </div>
+    );
+  }
+  if (type === "tension") {
+    return (
+      <div className="char-stage" data-state={state}>
+        <TensionFigure key={character.id} character={character} state={state} running={visible && !paused} still={reduced} error={error} />
       </div>
     );
   }
