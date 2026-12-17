@@ -35,8 +35,7 @@ import {
   type MediaInfo,
   type PickAction,
   type PcStatus,
-  type WindowShot,
-} from "./api";
+  type WindowShot, progressLabel } from "./api";
 import { matchAction } from "./intents";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { characterById, CHARACTERS, DEFAULT_CHARACTER } from "./characters/registry";
@@ -997,6 +996,13 @@ export default function App() {
           writing = false;
           fluffyWriting(false);
           step(`tool-${toolSteps}`, label);
+        },
+        onProgress: (progress) => {
+          // v0.9.6: a new Grok round (after window_look or any tool) shows an explicit
+          // "Thinking…" step driven by the heartbeat, instead of the last tool's label.
+          if (dead || writing) return;
+          const label = progressLabel(progress);
+          if (label) step("think-" + progress.round, label);
         },
         onOutput: (doc) => {
           if (dead) return;

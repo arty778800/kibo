@@ -280,6 +280,7 @@ pub async fn permit(ctx: &ToolCtx<'_>, target: &Target, args: &Map<String, Value
 
 /// Run one connector tool call: text for Grok, plus images to show it.
 pub async fn run(ctx: &ToolCtx<'_>, target: &Target, arguments: &str) -> (String, Vec<(String, String)>) {
+    let started = std::time::Instant::now();
     let label = format!("{} · {}", target.server_name, target.tool);
     ctx.host.step(&label);
     let args: Map<String, Value> = serde_json::from_str::<Value>(arguments).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default();
@@ -300,6 +301,7 @@ pub async fn run(ctx: &ToolCtx<'_>, target: &Target, arguments: &str) -> (String
         tool: label.clone(),
         path: format!("{label}  {}", preview(&args, 140)),
         result: word.into(),
+        duration_ms: crate::tools::ms_since(started),
     });
     outcome.unwrap_or_else(|text| (text, Vec::new()))
 }

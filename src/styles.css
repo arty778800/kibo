@@ -3557,6 +3557,12 @@ button.dt-text-btn:hover {
   background: rgba(255, 106, 106, 0.16);
   color: #ffb3b3;
 }
+.perm-took {
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.perm-result.is-timeout,
 .perm-result.is-error {
   background: rgba(255, 184, 107, 0.16);
   color: #ffd0a0;

@@ -30,14 +30,20 @@ use crate::tools::{Ask, Decision, ToolCtx};
 pub const LOOK: &str = "window_look";
 pub const ACT: &str = "window_act";
 
-/// Most actions in one batch.
-pub const MAX_ACTIONS: usize = 80;
+/// Most actions in one window_act call (v0.9.6: 200, so a whole tune with its waits fits in one call).
+pub const MAX_ACTIONS: usize = 200;
+/// A call runs in chunks of this many steps; the window is checked again between chunks.
+pub const CHUNK: usize = 50;
+/// Smallest chunk a retry shrinks to.
+const MIN_CHUNK: usize = 5;
+/// How many times one call recovers from a hiccup (focus didn't take) before it gives up.
+pub const MAX_RETRIES: usize = 2;
 /// Most characters typed in one batch.
 const MAX_TEXT: usize = 2000;
 /// Longest single wait or hold.
 const MAX_WAIT_MS: u64 = 3000;
-/// A whole batch stops after this long.
-const MAX_BATCH: Duration = Duration::from_secs(45);
+/// A whole call (all its chunks) stops after this long.
+const MAX_BATCH: Duration = Duration::from_secs(90);
 /// Pause between actions so pages keep up.
 const GAP_MS: u64 = 35;
 /// How much of the window's own text goes along with a look.
@@ -157,7 +163,7 @@ pub fn act_parameters() -> Value {
 }
 
 pub const LOOK_DESCRIPTION: &str = "Window engagement: take a picture of a window on the user's screen (by default the one they were last using) so you can see it and find what to click or type. Coordinates for window_act are pixels in this picture.";
-pub const ACT_DESCRIPTION: &str = "Window engagement: click, double-click, right-click, drag, move, type, press keys (with an optional hold) and scroll inside the window from the last window_look, as ONE batch of steps. Sends back a new picture of the window. The user is asked once per window before the first batch. Never use it to download, install or save anything.";
+pub const ACT_DESCRIPTION: &str = "Window engagement: click, double-click, right-click, drag, move, type, press keys (with an optional hold) and scroll inside the window from the last window_look, as ONE batch of up to 200 steps (Sidekix runs long batches in chunks and retries a focus hiccup by itself). Sends back a new picture of the window. The user is asked once per window before the first batch. Never use it to download, install or save anything.";
 
 /// The skill itself: how and when Grok should drive a window. Added to the instructions when
 /// the window tools are on.
@@ -169,7 +175,7 @@ pub const SKILL_NOTE: &str = "\nWindow engagement skill (window_look and window_
     2) Find the controls in the picture and work out their pixel coordinates in that picture. \
     3) Do the whole step in ONE window_act call with a list of actions (click, double_click, right_click, drag, move, type, key \
     with an optional hold_ms, scroll, wait). For a tune, a game move or any short sequence, put every note or move in one batch \
-    with small waits between them instead of one call per key. Many piano and game pages also map computer keys, which is \
+    with small waits between them instead of one call per key (up to 200 steps per call). Many piano and game pages also map computer keys, which is \
     faster and more exact than clicking; click into the page first so it has keyboard focus. \
     4) window_act sends back a new picture. Check that it worked and only repeat what needs fixing; one to three rounds is usually enough. \
     Prefer this over many separate playwright browser_click calls for playing or interacting with a page. \
@@ -204,7 +210,7 @@ pub fn parse_actions(args: &Value) -> Result<Vec<Action>, String> {
         return Err("The actions list is empty.".into());
     }
     if list.len() > MAX_ACTIONS {
-        return Err(format!("At most {MAX_ACTIONS} steps per batch; split it into two calls."));
+        return Err(format!("At most {MAX_ACTIONS} steps per window_act call; send the first {MAX_ACTIONS} now and the rest in the next call."));
     }
     let mut out = Vec::with_capacity(list.len());
     let mut typed = 0usize;
@@ -539,14 +545,15 @@ pub async fn act(ctx: &ToolCtx<'_>, args: &Value) -> Result<String, String> {
         }
     }
     ctx.host.step(&format!("Using {}", title.chars().take(40).collect::<String>()));
-    let (count, stop) = match run_batch(hwnd, &look, &actions).await {
-        Ok(count) => (count, None),
-        Err((count, why)) => (count, Some(why)),
-    };
+    let Driven { done: count, stop, retries } = run_batch(hwnd, &look, &actions).await;
     let mut text = match &stop {
         None => format!("Did all {count} steps in \"{title}\"."),
         Some(why) => format!("Did {count} of {} steps in \"{title}\", then stopped: {why}", actions.len()),
     };
+    if retries > 0 {
+        text.push_str(&format!(" (Recovered from {retries} focus hiccup(s) by retrying in smaller chunks.)"));
+    }
+    ctx.host.log(&format!("window_act: {count}/{} steps, {retries} retries{}", actions.len(), if stop.is_some() { ", stopped" } else { "" }));
     if args.get("look_after").and_then(Value::as_bool).unwrap_or(true) {
         tokio::time::sleep(Duration::from_millis(350)).await;
         if crate::winctx::usable_target(hwnd) {
@@ -567,37 +574,132 @@ pub async fn act(ctx: &ToolCtx<'_>, args: &Value) -> Result<String, String> {
     Ok(text)
 }
 
-/// Run the steps. Ok(steps done), or Err((steps done, why it stopped)).
-async fn run_batch(hwnd: isize, look: &Look, actions: &[Action]) -> Result<usize, (usize, String)> {
+/// Why a chunk stopped: steps done in it, the reason, and whether a retry could fix it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stop {
+    pub done: usize,
+    pub why: String,
+    pub recoverable: bool,
+}
+
+impl Stop {
+    fn hard(done: usize, why: impl Into<String>) -> Self {
+        Stop { done, why: why.into(), recoverable: false }
+    }
+}
+
+/// The next chunk size after a hiccup: half, but never below MIN_CHUNK.
+pub fn smaller_chunk(size: usize) -> usize {
+    (size / 2).max(MIN_CHUNK)
+}
+
+/// How a whole call went: steps done, why it stopped (None: all done), hiccups recovered from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Driven {
+    pub done: usize,
+    pub stop: Option<String>,
+    pub retries: usize,
+}
+
+/// v0.9.6: run total steps in chunks of CHUNK. A recoverable stop (the window didn't take focus)
+/// gets up to MAX_RETRIES retries from the step that failed, each with a smaller chunk, after
+/// recover() says the window is back and safe; any other stop ends the call. run() gets the
+/// range of steps to do and answers Ok(steps done) or Err(Stop).
+pub async fn drive_chunks<F, Fut, R, RFut>(total: usize, mut run: F, mut recover: R) -> Driven
+where
+    F: FnMut(std::ops::Range<usize>) -> Fut,
+    Fut: std::future::Future<Output = Result<usize, Stop>>,
+    R: FnMut() -> RFut,
+    RFut: std::future::Future<Output = bool>,
+{
+    let mut at = 0;
+    let mut size = CHUNK;
+    let mut retries = 0;
+    while at < total {
+        let end = (at + size).min(total);
+        match run(at..end).await {
+            Ok(done) => at += done.clamp(1, end - at),
+            Err(stop) => {
+                at += stop.done.min(end - at);
+                if stop.recoverable && retries < MAX_RETRIES && recover().await {
+                    retries += 1;
+                    size = smaller_chunk(size);
+                    continue;
+                }
+                return Driven { done: at, stop: Some(stop.why), retries };
+            }
+        }
+    }
+    Driven { done: at, stop: None, retries }
+}
+
+/// Run the steps in chunks, re-checking the window between chunks and retrying a focus hiccup.
+async fn run_batch(hwnd: isize, look: &Look, actions: &[Action]) -> Driven {
     let started = Instant::now();
     let home = input::cursor();
+    let look = *look;
+    let driven = drive_chunks(
+        actions.len(),
+        |range| {
+            let first = range.start == 0;
+            let steps: &[Action] = &actions[range];
+            run_steps(hwnd, look, steps, started, first)
+        },
+        || recover(hwnd, look),
+    )
+    .await;
+    input::release_all();
+    input::set_cursor(home.0, home.1);
+    driven
+}
+
+/// After a hiccup: let go of any held keys, wait a moment, bring the window back and make sure it
+/// is still the same, safe window in the same place.
+async fn recover(hwnd: isize, look: Look) -> bool {
+    input::release_all();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    if !crate::winctx::usable_target(hwnd) || !crate::winctx::frame_rect(hwnd).is_some_and(|now| same_frame(now, look.frame)) {
+        return false;
+    }
+    let (title, process) = crate::winctx::describe(hwnd);
+    if off_limits(&title, &process, None).is_some() || OFF.lock().unwrap().contains_key(&hwnd) {
+        return false;
+    }
+    input::focus(hwnd);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    input::front() == hwnd
+}
+
+/// One chunk. Every step keeps the full checks: time cap, nothing else in front, focus for keys,
+/// and each point on the window itself.
+async fn run_steps(hwnd: isize, look: Look, actions: &[Action], started: Instant, first: bool) -> Result<usize, Stop> {
+    if !first {
+        // Between chunks: the window must still be there, in the same place.
+        if !crate::winctx::usable_target(hwnd) {
+            return Err(Stop::hard(0, "the window closed or was minimized."));
+        }
+        if !crate::winctx::frame_rect(hwnd).is_some_and(|now| same_frame(now, look.frame)) {
+            return Err(Stop::hard(0, "the window moved or changed size. Call window_look again."));
+        }
+    }
     let focused = input::focus(hwnd);
-    let mut result = Ok(actions.len());
     for (i, action) in actions.iter().enumerate() {
         if started.elapsed() > MAX_BATCH {
-            result = Err((i, "the batch ran too long.".to_string()));
-            break;
+            return Err(Stop::hard(i, format!("the batch ran longer than {}s; send the rest in another call.", MAX_BATCH.as_secs())));
         }
         // Another window came to the front (a download prompt, a dialog, a new window): stop.
         let front = input::front();
-        if front != 0 && front != hwnd && !input::is_ours(front) && (i > 0 || focused) {
+        if front != 0 && front != hwnd && !input::is_ours(front) && (i > 0 || focused || !first) {
             let (t, p) = crate::winctx::describe(front);
-            result = Err((i, format!("another window came to the front: \"{t}\" ({p}). Don't interact with it unless the user asks.")));
-            break;
+            return Err(Stop::hard(i, format!("another window came to the front: \"{t}\" ({p}). Don't interact with it unless the user asks.")));
         }
         if matches!(action, Action::Type { .. } | Action::Key { .. }) && input::front() != hwnd && !input::focus(hwnd) {
-            result = Err((i, "the window would not take keyboard focus; click inside it first.".to_string()));
-            break;
+            return Err(Stop { done: i, why: "the window would not take keyboard focus; click inside it first.".into(), recoverable: true });
         }
-        if let Err(why) = step(hwnd, look, action).await {
-            result = Err((i, why));
-            break;
-        }
+        step(hwnd, &look, action).await.map_err(|why| Stop::hard(i, why))?;
         tokio::time::sleep(Duration::from_millis(GAP_MS)).await;
     }
-    input::release_all();
-    input::set_cursor(home.0, home.1);
-    result
+    Ok(actions.len())
 }
 
 /// A point that must land on the target window itself.
@@ -946,5 +1048,91 @@ mod tests {
         assert!(text.ends_with("… and 8 more steps"));
         assert!(same_frame((0, 0, 10, 10), (1, 2, 11, 9)));
         assert!(!same_frame((0, 0, 10, 10), (5, 0, 10, 10)));
+    }
+
+    #[test]
+    fn a_whole_tune_fits_in_one_call_up_to_200_steps() {
+        assert_eq!(MAX_ACTIONS, 200);
+        // Twinkle Twinkle: 42 notes, each with a wait, is 84 steps (the old cap was 80).
+        let tune: Vec<Value> = (0..42).flat_map(|_| [json!({ "type": "key", "key": "s", "hold_ms": 200 }), json!({ "type": "wait", "ms": 120 })]).collect();
+        assert_eq!(parse_actions(&json!({ "actions": tune })).unwrap().len(), 84);
+        let full: Vec<Value> = (0..MAX_ACTIONS).map(|_| json!({ "type": "wait", "ms": 1 })).collect();
+        assert_eq!(parse_actions(&json!({ "actions": full })).unwrap().len(), 200);
+        let over: Vec<Value> = (0..201).map(|_| json!({ "type": "wait", "ms": 1 })).collect();
+        let err = parse_actions(&json!({ "actions": over })).unwrap_err();
+        assert!(err.contains("200"), "{err}");
+    }
+
+    #[test]
+    fn long_batches_run_in_chunks() {
+        let ranges = std::sync::Mutex::new(Vec::new());
+        let driven = tauri::async_runtime::block_on(drive_chunks(
+            120,
+            |range: std::ops::Range<usize>| {
+                ranges.lock().unwrap().push(range.clone());
+                async move { Ok::<usize, Stop>(range.len()) }
+            },
+            || async { true },
+        ));
+        assert_eq!(driven, Driven { done: 120, stop: None, retries: 0 });
+        assert_eq!(*ranges.lock().unwrap(), vec![0..50, 50..100, 100..120]);
+    }
+
+    #[test]
+    fn a_focus_hiccup_is_retried_in_smaller_chunks_from_the_failed_step() {
+        let ranges = std::sync::Mutex::new(Vec::new());
+        let failed = std::sync::Mutex::new(false);
+        let driven = tauri::async_runtime::block_on(drive_chunks(
+            60,
+            |range: std::ops::Range<usize>| {
+                ranges.lock().unwrap().push(range.clone());
+                let mut once = failed.lock().unwrap();
+                let fail = range.start == 0 && !*once;
+                *once = true;
+                async move {
+                    if fail {
+                        Err(Stop { done: 10, why: "focus".into(), recoverable: true })
+                    } else {
+                        Ok(range.len())
+                    }
+                }
+            },
+            || async { true },
+        ));
+        assert_eq!(driven, Driven { done: 60, stop: None, retries: 1 });
+        assert_eq!(*ranges.lock().unwrap(), vec![0..50, 10..35, 35..60]);
+        assert_eq!(smaller_chunk(50), 25);
+        assert_eq!(smaller_chunk(6), MIN_CHUNK);
+    }
+
+    #[test]
+    fn retries_are_bounded_and_hard_stops_are_not_retried() {
+        // Always a hiccup: gives up after MAX_RETRIES retries.
+        let calls = std::sync::Mutex::new(0usize);
+        let driven = tauri::async_runtime::block_on(drive_chunks(
+            30,
+            |_range: std::ops::Range<usize>| {
+                *calls.lock().unwrap() += 1;
+                async { Err::<usize, Stop>(Stop { done: 0, why: "focus".into(), recoverable: true }) }
+            },
+            || async { true },
+        ));
+        assert_eq!(driven.retries, MAX_RETRIES);
+        assert_eq!(driven.stop.as_deref(), Some("focus"));
+        assert_eq!(*calls.lock().unwrap(), MAX_RETRIES + 1);
+        // Another window in front: stop at once, never retried.
+        let driven = tauri::async_runtime::block_on(drive_chunks(
+            30,
+            |_range: std::ops::Range<usize>| async { Err::<usize, Stop>(Stop::hard(4, "another window came to the front")) },
+            || async { true },
+        ));
+        assert_eq!(driven, Driven { done: 4, stop: Some("another window came to the front".into()), retries: 0 });
+        // The window can't be brought back safely: no retry either.
+        let driven = tauri::async_runtime::block_on(drive_chunks(
+            30,
+            |_range: std::ops::Range<usize>| async { Err::<usize, Stop>(Stop { done: 2, why: "focus".into(), recoverable: true }) },
+            || async { false },
+        ));
+        assert_eq!(driven, Driven { done: 2, stop: Some("focus".into()), retries: 0 });
     }
 }

@@ -397,6 +397,38 @@ export function testApiKey(key: string): Promise<string> {
   return invoke("test_api_key", { key });
 }
 
+/** v0.9.6: the live heartbeat of one Grok round (see Pulse in responses.rs). */
+export interface ChatProgress {
+  /** Model round in this request, from 0. */
+  round: number;
+  phase: "waiting" | "thinking" | "searching" | "calling" | "writing" | "timeout";
+  /** How long this round has been running. */
+  elapsedMs: number;
+  /** How long since Grok last sent anything. */
+  idleMs: number;
+  /** Stream events received so far this round. */
+  events: number;
+  /** A round with no progress for this long is stopped. */
+  timeoutMs: number;
+}
+
+/** The checklist label for a heartbeat, or null when the checklist shouldn't change. */
+export function progressLabel(progress: ChatProgress): string | null {
+  const quiet = Math.round(progress.idleMs / 1000);
+  const hint = quiet >= 15 ? " (" + quiet + "s since Grok's last signal)" : "";
+  switch (progress.phase) {
+    case "waiting":
+    case "thinking":
+      return "Thinking…" + hint;
+    case "calling":
+      return "Thinking… lining up the next step" + hint;
+    case "timeout":
+      return "Timed out: no progress from Grok for " + Math.round(progress.timeoutMs / 60000) + " min";
+    default:
+      return null;
+  }
+}
+
 export async function askGrok(
   requestId: number,
   messages: ChatMessage[],
@@ -404,7 +436,12 @@ export async function askGrok(
   onDelta: (text: string) => void,
   onStatus?: (text: string) => void,
   onSources?: (sources: SourceLink[]) => void,
-  tools?: { context?: ContextRef[]; onStep?: (label: string) => void; onOutput?: (doc: ToolOutput) => void },
+  tools?: {
+    context?: ContextRef[];
+    onStep?: (label: string) => void;
+    onOutput?: (doc: ToolOutput) => void;
+    onProgress?: (progress: ChatProgress) => void;
+  },
 ): Promise<void> {
   const stops: UnlistenFn[] = [];
   stops.push(
@@ -427,6 +464,11 @@ export async function askGrok(
   stops.push(
     await listen<{ id: number; label: string }>("chat-step", (event) => {
       if (event.payload.id === requestId) tools?.onStep?.(event.payload.label);
+    }),
+  );
+  stops.push(
+    await listen<ChatProgress & { id: number }>("chat-progress", (event) => {
+      if (event.payload.id === requestId) tools?.onProgress?.(event.payload);
     }),
   );
   stops.push(

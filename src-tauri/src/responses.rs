@@ -8,7 +8,8 @@
 
 use futures_util::StreamExt;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::future::Future;
+use std::time::{Duration, Instant};
 
 use crate::apps;
 use crate::chat::{self, Outgoing};
@@ -16,6 +17,147 @@ use crate::tools::{self, ContextFile, Host, ToolCtx};
 use crate::settings::{Settings, DEFAULT_MODEL};
 
 const RESPONSES_URL: &str = "https://api.x.ai/v1/responses";
+
+/// v0.9.6: a model round with no reply bytes and no stream events for this long is stalled; the
+/// stream is dropped and the chat says it timed out instead of waiting forever.
+pub const IDLE_LIMIT: Duration = Duration::from_secs(120);
+/// While waiting on Grok, a heartbeat goes to the chat this often even when nothing arrives.
+const HEARTBEAT: Duration = Duration::from_secs(3);
+/// Stream events tell the chat at most this often (and always on a phase change).
+const EMIT_EVERY: Duration = Duration::from_secs(1);
+/// What the chat shows when a round stalls.
+pub const STALL_TEXT: &str = "Grok went quiet for 2 minutes with no progress, so Sidekix stopped waiting. Try again, or ask for a smaller step.";
+
+/// The live state of one model round, sent to the chat as "chat-progress": phase (waiting,
+/// thinking, searching, calling, writing, timeout), how long the round has run, how long since
+/// the last byte or event, and how many stream events have arrived.
+pub(crate) struct Pulse {
+    round: usize,
+    started: Instant,
+    last: Instant,
+    last_emit: Instant,
+    events: u64,
+    phase: &'static str,
+}
+
+impl Pulse {
+    pub(crate) fn new(round: usize) -> Self {
+        let now = Instant::now();
+        Pulse { round, started: now, last: now, last_emit: now, events: 0, phase: "waiting" }
+    }
+
+    pub(crate) fn payload(&self) -> Value {
+        json!({
+            "round": self.round,
+            "phase": self.phase,
+            "elapsedMs": self.started.elapsed().as_millis() as u64,
+            "idleMs": self.last.elapsed().as_millis() as u64,
+            "events": self.events,
+            "timeoutMs": IDLE_LIMIT.as_millis() as u64,
+        })
+    }
+
+    /// Reply bytes arrived: the round is alive.
+    pub(crate) fn byte(&mut self) {
+        self.last = Instant::now();
+        if self.phase == "waiting" {
+            self.phase = "thinking";
+        }
+    }
+
+    /// A stream event arrived. Some(payload) when the chat should hear about it: the phase
+    /// changed, or EMIT_EVERY has passed since the last update.
+    pub(crate) fn event(&mut self, kind: &str, writing: bool) -> Option<Value> {
+        self.events += 1;
+        self.last = Instant::now();
+        let next = if writing { "writing" } else { phase_of(kind).unwrap_or(if self.phase == "waiting" { "thinking" } else { self.phase }) };
+        let changed = next != self.phase;
+        self.phase = next;
+        if changed || self.last_emit.elapsed() >= EMIT_EVERY {
+            self.last_emit = Instant::now();
+            Some(self.payload())
+        } else {
+            None
+        }
+    }
+
+    /// The heartbeat tick: nothing new arrived, but the round is still being waited on.
+    pub(crate) fn tick(&mut self) -> Value {
+        self.last_emit = Instant::now();
+        self.payload()
+    }
+
+    pub(crate) fn timed_out(&mut self) -> Value {
+        self.phase = "timeout";
+        self.payload()
+    }
+}
+
+/// The phase a stream event puts the round in. None: it doesn't change the phase.
+pub(crate) fn phase_of(kind: &str) -> Option<&'static str> {
+    if kind.contains("reasoning") {
+        Some("thinking")
+    } else if kind.contains("function_call") {
+        Some("calling")
+    } else if kind.contains("web_search") || kind.contains("x_search") {
+        Some("searching")
+    } else if kind == "response.created" || kind == "response.in_progress" {
+        Some("thinking")
+    } else {
+        None
+    }
+}
+
+/// Wait for fut while calling on_beat(idle) every beat. Err(idle) once nothing has arrived for
+/// limit since last (the caller drops fut, which ends the request).
+pub(crate) async fn beat_until<F, B>(
+    fut: &mut F,
+    last: Instant,
+    limit: Duration,
+    beat: Duration,
+    mut on_beat: B,
+) -> Result<F::Output, Duration>
+where
+    F: Future + Unpin,
+    B: FnMut(Duration),
+{
+    loop {
+        let idle = last.elapsed();
+        if idle >= limit {
+            return Err(idle);
+        }
+        match tokio::time::timeout(beat.min(limit - idle), &mut *fut).await {
+            Ok(out) => return Ok(out),
+            Err(_) => {
+                let idle = last.elapsed();
+                if idle < limit {
+                    on_beat(idle);
+                }
+            }
+        }
+    }
+}
+
+/// One line in Recent activity for a model round: how long Grok thought and what it came back with.
+fn think_activity(model: &str, round: usize, outcome: &Result<Round, String>, took: Duration) -> crate::tools::Activity {
+    let (path, result) = match outcome {
+        Ok(r) if r.calls.is_empty() => (format!("Round {} · answer", round + 1), "ok"),
+        Ok(r) => {
+            let names: Vec<&str> = r.calls.iter().map(|c| c.name.as_str()).collect();
+            (format!("Round {} · {} tool call(s): {}", round + 1, names.len(), names.join(", ")), "ok")
+        }
+        Err(err) if err == STALL_TEXT => (format!("Round {} · no progress for {}s", round + 1, IDLE_LIMIT.as_secs()), "timeout"),
+        Err(err) => (format!("Round {} · {}", round + 1, err.chars().take(120).collect::<String>()), "error"),
+    };
+    crate::tools::Activity {
+        at: crate::tools::now_ms(),
+        action: "think".into(),
+        tool: model.to_string(),
+        path,
+        result: result.into(),
+        duration_ms: Some(took.as_millis() as u64),
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
@@ -262,7 +404,9 @@ pub async fn ask(
 ) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(180))
+        // v0.9.6: a long think is fine as long as Grok keeps sending progress; a stall is caught
+        // by IDLE_LIMIT in stream_once, so the hard cap only guards against a runaway stream.
+        .timeout(Duration::from_secs(900))
         .build()
         .map_err(|err| format!("Could not start the network client: {err}"))?;
     let model = if settings.model.trim().is_empty() {
@@ -296,16 +440,22 @@ pub async fn ask(
         } else {
             body["instructions"] = json!(guide);
         }
-        let outcome = match stream_once(&client, settings, host, &body).await {
+        let think_started = Instant::now();
+        let attempt = match stream_once(&client, settings, host, &body, round).await {
             // v0.8.26: a connector's picture xAI won't take must not sink the request: send the
             // round again with the text results only.
-            Err(err) if !plain_input.is_null() => {
+            Err(err) if !plain_input.is_null() && err != STALL_TEXT => {
                 host.log(&format!("connector image refused, retrying without it: {}", err.chars().take(160).collect::<String>()));
                 body["input"] = std::mem::take(&mut plain_input);
-                stream_once(&client, settings, host, &body).await?
+                stream_once(&client, settings, host, &body, round).await
             }
-            other => other?,
+            other => other,
         };
+        // v0.9.6: how long Grok thought this round, for Settings > Permissions > Recent activity.
+        let took = think_started.elapsed();
+        host.log(&format!("think: round {} took {} ms", round + 1, took.as_millis()));
+        host.activity(think_activity(model, round, &attempt, took));
+        let outcome = attempt?;
         plain_input = Value::Null;
         any_text |= outcome.any_text;
         if let Some(id) = outcome.response_id {
@@ -434,15 +584,31 @@ async fn stream_once(
     settings: &Settings,
     host: &dyn Host,
     body: &Value,
+    round: usize,
 ) -> Result<Round, String> {
-    let response = client
-        .post(RESPONSES_URL)
-        .bearer_auth(&settings.api_key)
-        .header("user-agent", "Sidekix/0.9.5")
-        .json(body)
-        .send()
-        .await
-        .map_err(|err| chat::transport_error(&err))?;
+    // v0.9.6: the chat flips to "Thinking…" the moment a round starts (after window_look or any
+    // other tool), then hears a heartbeat every few seconds until the round ends or stalls.
+    let mut pulse = Pulse::new(round);
+    host.progress(pulse.payload());
+    let mut send = Box::pin(
+        client
+            .post(RESPONSES_URL)
+            .bearer_auth(&settings.api_key)
+            .header("user-agent", "Sidekix/0.9.5")
+            .json(body)
+            .send(),
+    );
+    let started = pulse.started;
+    let sent = beat_until(&mut send, started, IDLE_LIMIT, HEARTBEAT, |_| host.progress(pulse.tick())).await;
+    let response = match sent {
+        Ok(result) => result.map_err(|err| chat::transport_error(&err))?,
+        Err(_) => {
+            host.progress(pulse.timed_out());
+            host.log("think: no reply headers within the idle limit, gave up");
+            return Err(STALL_TEXT.into());
+        }
+    };
+    pulse.byte();
     let status = response.status();
     if !status.is_success() {
         let code = status.as_u16();
@@ -459,8 +625,23 @@ async fn stream_once(
     };
     let mut text_batch = String::new();
     let mut gate = TextGate::default();
-    while let Some(chunk) = stream.next().await {
+    loop {
+        let last = pulse.last;
+        let next = {
+            let mut fut = stream.next();
+            beat_until(&mut fut, last, IDLE_LIMIT, HEARTBEAT, |_| host.progress(pulse.tick())).await
+        };
+        let chunk = match next {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(idle) => {
+                host.progress(pulse.timed_out());
+                host.log(&format!("think: stream stalled for {} ms, dropped it", idle.as_millis()));
+                return Err(STALL_TEXT.into());
+            }
+        };
         let bytes = chunk.map_err(|err| chat::transport_error(&err))?;
+        pulse.byte();
         buffer.push_str(&String::from_utf8_lossy(&bytes));
         while let Some(index) = buffer.find('\n') {
             let line: String = buffer.drain(..=index).collect();
@@ -475,6 +656,14 @@ async fn stream_once(
             let Ok(value) = serde_json::from_str::<Value>(data) else {
                 continue;
             };
+            let kind = if value.pointer("/item/type").and_then(Value::as_str) == Some("function_call") {
+                "function_call"
+            } else {
+                value.get("type").and_then(Value::as_str).unwrap_or("")
+            };
+            if let Some(update) = pulse.event(kind, gate.released) {
+                host.progress(update);
+            }
             for item in read_event(&value) {
                 match item {
                     StreamItem::Text(text) => {
@@ -675,5 +864,66 @@ mod tests {
             }
         });
         assert!(read_event(&call).iter().any(|item| matches!(item, StreamItem::Call(call) if call.name == "open_app")));
+    }
+
+    #[test]
+    fn the_heartbeat_ticks_while_waiting_and_a_stall_times_out() {
+        // A reply that never comes: beats every 40 ms, then gives up at the 200 ms idle limit.
+        let mut beats = Vec::new();
+        let mut never = futures_util::future::pending::<()>();
+        let started = Instant::now();
+        let out = tauri::async_runtime::block_on(beat_until(&mut never, started, Duration::from_millis(200), Duration::from_millis(40), |idle| beats.push(idle)));
+        let idle = out.expect_err("a stalled wait must time out");
+        assert!(idle >= Duration::from_millis(200));
+        assert!(beats.len() >= 3, "beats: {beats:?}");
+        assert!(beats.windows(2).all(|w| w[0] <= w[1]));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        // A reply that comes in time: no timeout.
+        let mut soon = Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            7
+        });
+        let mut ticks = 0;
+        let out = tauri::async_runtime::block_on(beat_until(&mut soon, Instant::now(), Duration::from_millis(500), Duration::from_millis(20), |_| ticks += 1));
+        assert_eq!(out, Ok(7));
+        assert!(ticks >= 1);
+    }
+
+    #[test]
+    fn the_pulse_reports_phases_and_liveness() {
+        let mut pulse = Pulse::new(2);
+        let first = pulse.payload();
+        assert_eq!(first["phase"], "waiting");
+        assert_eq!(first["round"], 2);
+        assert_eq!(first["timeoutMs"], 120_000);
+        pulse.byte();
+        assert_eq!(pulse.payload()["phase"], "thinking");
+        // A phase change is always reported; more of the same is throttled.
+        assert!(pulse.event("response.reasoning_summary_text.delta", false).is_none());
+        let calling = pulse.event("function_call", false).expect("phase change");
+        assert_eq!(calling["phase"], "calling");
+        assert_eq!(calling["events"], 2);
+        assert!(pulse.event("response.function_call_arguments.delta", false).is_none());
+        assert_eq!(pulse.event("response.output_text.delta", true).expect("writing")["phase"], "writing");
+        assert_eq!(pulse.timed_out()["phase"], "timeout");
+        assert_eq!(phase_of("response.in_progress"), Some("thinking"));
+        assert_eq!(phase_of("response.web_search_call.searching"), Some("searching"));
+        assert_eq!(phase_of("response.output_text.delta"), None);
+        assert_eq!(IDLE_LIMIT, Duration::from_secs(120));
+    }
+
+    #[test]
+    fn each_think_round_is_logged_with_its_time() {
+        let round = Round { any_text: false, response_id: None, calls: vec![FunctionCall { name: "window_act".into(), arguments: "{}".into(), call_id: "c".into() }], sources: Vec::new() };
+        let entry = think_activity("grok-4.7", 1, &Ok(round), Duration::from_millis(85_250));
+        assert_eq!(entry.action, "think");
+        assert_eq!(entry.tool, "grok-4.7");
+        assert_eq!(entry.result, "ok");
+        assert_eq!(entry.duration_ms, Some(85_250));
+        assert!(entry.path.contains("Round 2") && entry.path.contains("window_act"));
+        let stalled = think_activity("grok-4.7", 0, &Err(STALL_TEXT.to_string()), Duration::from_secs(120));
+        assert_eq!(stalled.result, "timeout");
+        let failed = think_activity("grok-4.7", 0, &Err("xAI returned HTTP 500.".into()), Duration::from_millis(5));
+        assert_eq!(failed.result, "error");
     }
 }

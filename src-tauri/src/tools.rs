@@ -91,6 +91,9 @@ pub trait Host: Send + Sync {
     fn log(&self, text: &str);
     /// v0.8.24: record one tool action for Settings > Permissions > Recent activity.
     fn activity(&self, _entry: Activity) {}
+    /// v0.9.6: a live heartbeat from the model call (phase, elapsed, idle), so the chat can tell
+    /// "still thinking" from "stuck".
+    fn progress(&self, _progress: Value) {}
 }
 
 /// One line in Recent activity.
@@ -103,8 +106,17 @@ pub struct Activity {
     pub action: String,
     pub tool: String,
     pub path: String,
-    /// allowed, asked_allowed, denied, error, off.
+    /// allowed, asked_allowed, denied, error, off (think rounds: ok, timeout, error).
     pub result: String,
+    /// v0.9.6: how long the tool call (or the model's think round) took, in milliseconds.
+    /// Optional so logs written before 0.9.6 still load.
+    #[serde(rename = "duration_ms", alias = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+}
+
+/// Milliseconds since the start, for Activity::duration_ms.
+pub(crate) fn ms_since(started: std::time::Instant) -> Option<u64> {
+    Some(started.elapsed().as_millis() as u64)
 }
 
 pub(crate) fn now_ms() -> u64 {
@@ -255,6 +267,7 @@ impl<'a> ToolCtx<'a> {
 
 /// Run one tool call. Always returns text for Grok: the result, "error: ..." or "denied: ...".
 pub async fn run(ctx: &ToolCtx<'_>, name: &str, arguments: &str) -> String {
+    let started = std::time::Instant::now();
     let args: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
     let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("").to_string();
     *ctx.verdict.lock().unwrap() = None;
@@ -297,7 +310,8 @@ pub async fn run(ctx: &ToolCtx<'_>, name: &str, arguments: &str) -> String {
     } else {
         crate::diag::scrub_paths(&target)
     };
-    ctx.host.log(&format!("tool: {name} {shown} -> {summary}"));
+    let took = ms_since(started);
+    ctx.host.log(&format!("tool: {name} {shown} -> {summary} ({} ms)", took.unwrap_or(0)));
     if known {
         let denied = result.as_ref().err().is_some_and(|e| e.starts_with("denied:"));
         let result_word = match (*ctx.verdict.lock().unwrap(), &result) {
@@ -316,7 +330,7 @@ pub async fn run(ctx: &ToolCtx<'_>, name: &str, arguments: &str) -> String {
             crate::engage::ACT => "window",
             other => other,
         };
-        ctx.host.activity(Activity { at: now_ms(), action: action.to_string(), tool: name.to_string(), path: target, result: result_word.to_string() });
+        ctx.host.activity(Activity { at: now_ms(), action: action.to_string(), tool: name.to_string(), path: target, result: result_word.to_string(), duration_ms: took });
     }
     result.unwrap_or_else(|err| if err.starts_with("denied:") { err } else { format!("error: {err}") })
 }
@@ -757,6 +771,11 @@ impl Host for AppHost {
     fn status(&self, text: &str) {
         let _ = self.app.emit("chat-status", json!({ "id": self.request_id, "text": text }));
     }
+    fn progress(&self, progress: Value) {
+        let mut payload = progress;
+        payload["id"] = json!(self.request_id);
+        let _ = self.app.emit("chat-progress", payload);
+    }
     fn step(&self, label: &str) {
         if let Ok(dir) = self.app.path().app_config_dir() {
             if !load_permissions(&dir).show_steps {
@@ -859,6 +878,19 @@ pub(crate) mod tests {
                 activity: Mutex::new(Vec::new()),
             }
         }
+    }
+
+    #[test]
+    fn activity_timings_serialize_as_duration_ms_and_old_logs_still_load() {
+        let entry = Activity { at: 1, action: "look".into(), tool: "window_look".into(), path: "Virtual Piano".into(), result: "allowed".into(), duration_ms: Some(1834) };
+        let text = serde_json::to_string(&entry).unwrap();
+        assert!(text.contains("\"duration_ms\":1834"), "{text}");
+        let back: Activity = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.duration_ms, Some(1834));
+        // A log line from before 0.9.6 has no timing.
+        let old: Activity = serde_json::from_str(r#"{"at":5,"action":"read","tool":"read_file","path":"a.txt","result":"allowed"}"#).unwrap();
+        assert_eq!(old.duration_ms, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("duration_ms"));
     }
 
     impl Host for TestHost {

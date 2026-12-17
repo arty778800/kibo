@@ -24,6 +24,13 @@ interface Activity {
   tool: string;
   path: string;
   result: string;
+  /** v0.9.6: how long it took. */
+  duration_ms?: number;
+}
+
+function took(ms?: number): string {
+  if (ms === undefined) return "";
+  return ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
 }
 
 interface PermissionsView {
@@ -50,6 +57,7 @@ const ACTION: Record<string, string> = {
   mcp: "Connector",
   look: "Look at window",
   window: "Use window",
+  think: "Grok thinking",
 };
 
 const RESULT: Record<string, string> = {
@@ -58,6 +66,8 @@ const RESULT: Record<string, string> = {
   denied: "Denied",
   error: "Error",
   off: "Tool off",
+  ok: "Done",
+  timeout: "Timed out",
 };
 
 function when(at: number): string {
@@ -262,7 +272,10 @@ export function PermissionsTab() {
               <li key={`${entry.at}-${index}`} className="perm-activity-row">
                 <span className="perm-when">{when(entry.at)}</span>
                 <span className="perm-action">{ACTION[entry.action] ?? entry.action}</span>
-                <span className="perm-path" title={entry.path}>{entry.path}</span>
+                <span className="perm-path" title={entry.path}>
+                  {entry.path}
+                  {entry.duration_ms !== undefined && <span className="perm-took"> · {took(entry.duration_ms)}</span>}
+                </span>
                 <span className={`perm-result is-${entry.result}`}>{RESULT[entry.result] ?? entry.result}</span>
               </li>
             ))}
