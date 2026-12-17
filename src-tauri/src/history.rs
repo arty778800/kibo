@@ -240,6 +240,8 @@ pub fn save_history(app: AppHandle, messages: Vec<StoredTurn>) -> Result<(), Str
 
 #[tauri::command]
 pub fn clear_history(app: AppHandle) -> Result<(), String> {
+    // Clearing the conversation ends any temporary connector allows.
+    crate::task_perms::clear_all(&app);
     let path = path(&app)?;
     if path.exists() {
         fs::remove_file(&path).map_err(|err| format!("Could not clear history: {err}"))?;

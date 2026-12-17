@@ -2,4 +2,4 @@
 // package.json (see vite.config.ts), so it follows every version bump.
 declare const __APP_VERSION__: string;
 
-export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "";
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__.replace("+1", ".1") : "";

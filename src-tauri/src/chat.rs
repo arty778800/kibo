@@ -256,6 +256,10 @@ pub async fn ask_grok(
         }
     }
     let history = sanitize(messages)?;
+    let task_id = request_id.to_string();
+    if let Some(last) = history.iter().rev().find(|m| m.role == "user") {
+        crate::task_perms::on_user_message(&app, &last.text, &task_id);
+    }
     let (handle, registration) = futures_util::future::AbortHandle::new_pair();
     RUNNING.lock().expect("chat").insert(request_id, handle);
     let host = crate::tools::AppHost { app: app.clone(), request_id };
@@ -271,6 +275,7 @@ pub async fn ask_grok(
     );
     let result = task.await;
     RUNNING.lock().expect("chat").remove(&request_id);
+    crate::task_perms::on_task_end(&app, &task_id);
     result.unwrap_or_else(|_| Err(STOPPED.into()))
 }
 

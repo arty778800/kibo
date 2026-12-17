@@ -15,6 +15,7 @@ import type { Job } from "./job";
 import type { AbilityIcon } from "./abilities";
 import { DocTray, type DocTrayActions } from "./DocTray";
 import { PermissionCards } from "./PermissionCard";
+import { TaskPermsPill } from "./TaskPerms";
 import type { PermissionAsk } from "./api";
 import { LONG_ANSWER, type Tray } from "./trayTypes";
 
@@ -144,6 +145,7 @@ export function ChatPanel({
   return (
     <>
       {job && <TaskChecklist job={job} onStop={onStop} />}
+      <TaskPermsPill />
       <ol className="thread" ref={threadRef} aria-label="Conversation">
         {messages.length === 0 && !working && (
           <li className="empty">

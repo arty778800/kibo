@@ -247,7 +247,8 @@ pub async fn permit(ctx: &ToolCtx<'_>, target: &Target, args: &Map<String, Value
     let Some(server) = mcp::load_servers(&dir).into_iter().find(|s| s.id == target.server_id) else {
         return Err(("error", "error: that connector was removed in Sidekix's Settings.".into()));
     };
-    match mcp::decide(&server, &target.tool, target.read_only) {
+    // Task-scoped temporary allows can promote Ask to Free; Off is never promoted.
+    match crate::task_perms::promote(mcp::decide(&server, &target.tool, target.read_only), &target.server_id, &target.tool) {
         Verdict::Off => Err(("off", format!("error: {label} is turned off in Sidekix's Settings > Connectors. Don't try it again."))),
         Verdict::Free => Ok(("allowed", server)),
         Verdict::Ask => {

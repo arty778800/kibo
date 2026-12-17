@@ -4484,3 +4484,38 @@ html.is-melded .app:not(.is-open):not(.is-menu) button.latch-badge {
 .local-ok { color: #3ee0c8; font-size: 12px; }
 .local-bad { color: #ff8a8a; font-size: 12px; }
 .set-toggle.is-disabled { opacity: 0.55; }
+/* Task-scoped temporary connector allows */
+.task-perms-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 4px 8px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 196, 92, 0.35);
+  background: rgba(255, 196, 92, 0.08);
+  font-size: 12px;
+}
+.task-perms-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.task-perms-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-perms-time {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.cx-badge.is-temp {
+  color: #ffd89a;
+  background: rgba(255, 196, 92, 0.14);
+  border-color: rgba(255, 196, 92, 0.35);
+}

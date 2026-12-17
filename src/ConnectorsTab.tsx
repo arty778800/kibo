@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import OrbSwitch from "@/components/orb/OrbSwitch";
 import { errorText } from "./api";
+import { useTaskOverrides } from "./TaskPerms";
 
 type Transport = "stdio" | "http";
 type Approval = "ask" | "read_only" | "always";
@@ -310,6 +311,7 @@ export function ConnectorsTab() {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [confirm, setConfirm] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const tempOverrides = useTaskOverrides();
 
   async function call(command: string, args?: Record<string, unknown>) {
     try {
@@ -416,6 +418,14 @@ export function ConnectorsTab() {
                       {server.name}
                       <span className="cx-badge">{server.transport === "stdio" ? "stdio" : "HTTP"}</span>
                       {state === "connected" && <span className="cx-count">{server.tools.length} {server.tools.length === 1 ? "tool" : "tools"}</span>}
+                      <span className="cx-badge" title="Approval mode for this connector">
+                        {server.approval === "ask" ? "Ask" : server.approval === "read_only" ? "Read-only" : "Always"}
+                      </span>
+                      {tempOverrides.some((o) => o.serverId === server.id) && (
+                        <span className="cx-badge is-temp" title={tempOverrides.filter((o) => o.serverId === server.id).map((o) => o.toolName).join(", ")}>
+                          {tempOverrides.filter((o) => o.serverId === server.id).length} temp allow
+                        </span>
+                      )}
                     </div>
                     <div className="cx-sub" title={server.summary}>{server.summary}</div>
                   </div>

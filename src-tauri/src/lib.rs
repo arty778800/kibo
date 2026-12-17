@@ -35,6 +35,7 @@ mod selection;
 mod settings;
 mod snip;
 mod stats;
+mod task_perms;
 mod tip;
 mod tools;
 mod perms;
@@ -279,6 +280,9 @@ pub fn run() {
             connectors::connectors_set_approval,
             connectors::connectors_test,
             connectors::connectors_import,
+            task_perms::get_task_permission_overrides,
+            task_perms::revoke_task_permission_override,
+            task_perms::clear_task_permission_overrides,
             #[cfg(target_os = "windows")]
             dropfix::drop_log,
             files::save_document,

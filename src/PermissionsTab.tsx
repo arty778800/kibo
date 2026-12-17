@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as pickFolder } from "@tauri-apps/plugin-dialog";
 import OrbSwitch from "@/components/orb/OrbSwitch";
 import { errorText } from "./api";
+import { TaskPermsSection } from "./TaskPerms";
 
 type ReadRule = "ask" | "allow" | "never";
 type WriteRule = "ask" | "never";
@@ -148,6 +149,7 @@ export function PermissionsTab() {
 
   return (
     <div className="perm-tab">
+      <TaskPermsSection />
       <section className="set-card" aria-labelledby="perm-ws">
         <h3 id="perm-ws" className="perm-heading">Workspace folder</h3>
         <p className="set-hint">Grok can read and create files here without asking. Relative paths Grok uses start here.</p>
