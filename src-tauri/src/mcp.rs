@@ -331,6 +331,10 @@ pub fn seed_presets(dir: &Path) -> Vec<Server> {
     let done: Vec<String> = std::fs::read_to_string(dir.join(PRESETS_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let mut done = done;
     let mut added = Vec::new();
+    // Keep the written script current when a later build changes it (servers start after this).
+    if LOCAL_SERVERS.iter().any(|(id, ..)| done.iter().any(|d| d == id)) {
+        let _ = write_local_script(dir);
+    }
     if done.iter().any(|id| id == PLAYWRIGHT_ID) {
         upgrade_playwright(dir);
     } else {
