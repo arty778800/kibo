@@ -3777,6 +3777,12 @@ button.copy-btn:focus-visible,
   .settings-nav-item.is-active {
     box-shadow: inset 0 -2px 0 #f0b429;
   }
+  /* Stacked under the pills, the page is a column flex item: without min-height 0 it grows to
+     its content, the shell's overflow:hidden cuts it off, and .settings-scroll never scrolls
+     (the Save footer ends up below the panel too). */
+  .settings-main {
+    min-height: 0;
+  }
 }
 
 /* v0.8.26: the connector tool card shows its arguments. */

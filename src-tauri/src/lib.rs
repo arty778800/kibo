@@ -808,7 +808,87 @@ mod mouse {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS port: the cursor and the primary button, polled like GetCursorPos/GetAsyncKeyState so the
+/// companion's drag and toss (orb_drag_step) work. Neither call needs a permission prompt.
+#[cfg(target_os = "macos")]
+mod mouse {
+    use std::ffi::{c_char, c_void};
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        unsafe fn CGEventCreate(source: *const c_void) -> *mut c_void;
+        unsafe fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
+        unsafe fn CGMainDisplayID() -> u32;
+        unsafe fn CGDisplayCopyDisplayMode(display: u32) -> *mut c_void;
+        unsafe fn CGDisplayModeGetWidth(mode: *mut c_void) -> usize;
+        unsafe fn CGDisplayModeGetPixelWidth(mode: *mut c_void) -> usize;
+        unsafe fn CGDisplayModeRelease(mode: *mut c_void);
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        unsafe fn CFRelease(cf: *const c_void);
+    }
+
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        unsafe fn objc_getClass(name: *const c_char) -> *mut c_void;
+        unsafe fn sel_registerName(name: *const c_char) -> *mut c_void;
+        unsafe fn objc_msgSend();
+    }
+
+    /// Points to physical pixels the way tao does it: by the main display's backing scale.
+    fn main_scale() -> f64 {
+        unsafe {
+            let mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
+            if mode.is_null() {
+                return 1.0;
+            }
+            let (points, pixels) = (CGDisplayModeGetWidth(mode), CGDisplayModeGetPixelWidth(mode));
+            CGDisplayModeRelease(mode);
+            if points == 0 || pixels == 0 { 1.0 } else { pixels as f64 / points as f64 }
+        }
+    }
+
+    /// Cursor in physical pixels, top-left origin on the main display (the same space as
+    /// outer_position and set_position on macOS).
+    pub fn cursor() -> (i32, i32) {
+        let point = unsafe {
+            let event = CGEventCreate(std::ptr::null());
+            if event.is_null() {
+                return (0, 0);
+            }
+            let point = CGEventGetLocation(event);
+            CFRelease(event);
+            point
+        };
+        let scale = main_scale();
+        ((point.x * scale).round() as i32, (point.y * scale).round() as i32)
+    }
+
+    /// The primary button, from [NSEvent pressedMouseButtons] (bit 0).
+    pub fn left_down() -> bool {
+        unsafe {
+            let class = objc_getClass(c"NSEvent".as_ptr());
+            if class.is_null() {
+                return false;
+            }
+            let selector = sel_registerName(c"pressedMouseButtons".as_ptr());
+            let send: unsafe extern "C" fn(*mut c_void, *mut c_void) -> usize =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            send(class, selector) & 1 != 0
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod mouse {
     pub fn cursor() -> (i32, i32) {
         (0, 0)

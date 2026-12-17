@@ -26,6 +26,7 @@
         "skipTaskbar": true,
         "shadow": false,
         "focus": false,
+        "acceptFirstMouse": true,
         "center": false,
         "visible": false,
         "backgroundColor": "#00000000",
