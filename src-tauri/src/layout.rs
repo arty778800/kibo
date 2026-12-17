@@ -400,7 +400,75 @@ fn set_rect(window: &WebviewWindow, x: i32, y: i32, w: i32, h: i32) -> Result<()
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: one atomic [NSWindow setFrame:display:], like SetWindowPos on Windows. Two steps
+/// (set_size, then set_position) grow the window from its bottom-left corner first (Cocoa keeps
+/// that corner fixed), so the window flashes at an in-between rect and sends an extra Moved.
+#[cfg(target_os = "macos")]
+fn set_rect(window: &WebviewWindow, x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
+    let (Ok(ns_window), Ok(scale)) = (window.ns_window(), window.scale_factor()) else {
+        return set_rect_two_step(window, x, y, w, h);
+    };
+    if ns_window.is_null() || scale <= 0.0 {
+        return set_rect_two_step(window, x, y, w, h);
+    }
+    // tao's conversion: logical points by the window's scale, y flipped against the main display.
+    let (lx, ly, lw, lh) = (x as f64 / scale, y as f64 / scale, w as f64 / scale, h as f64 / scale);
+    let ptr = ns_window as usize;
+    window
+        .run_on_main_thread(move || mac_frame::set_frame(ptr, lx, ly, lw, lh))
+        .map_err(to_err)
+}
+
+#[cfg(target_os = "macos")]
+fn set_rect_two_step(window: &WebviewWindow, x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
+    window
+        .set_size(tauri::PhysicalSize::new(w as u32, h as u32))
+        .map_err(to_err)?;
+    window
+        .set_position(PhysicalPosition::new(x, y))
+        .map_err(to_err)
+}
+
+#[cfg(target_os = "macos")]
+mod mac_frame {
+    use std::ffi::{c_char, c_void};
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSRect {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        unsafe fn CGMainDisplayID() -> u32;
+        unsafe fn CGDisplayPixelsHigh(display: u32) -> usize;
+    }
+
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        unsafe fn sel_registerName(name: *const c_char) -> *mut c_void;
+        unsafe fn objc_msgSend();
+    }
+
+    /// Top-left origin logical rect to a Cocoa frame (bottom-left origin), set in one call.
+    /// Runs on the main thread. A borderless window's frame is its content rect.
+    pub fn set_frame(ns_window: usize, x: f64, top: f64, w: f64, h: f64) {
+        unsafe {
+            let screen_h = CGDisplayPixelsHigh(CGMainDisplayID()) as f64;
+            let frame = NSRect { x, y: screen_h - (top + h), w, h };
+            let selector = sel_registerName(c"setFrame:display:".as_ptr());
+            let send: unsafe extern "C" fn(*mut c_void, *mut c_void, NSRect, bool) =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            send(ns_window as *mut c_void, selector, frame, true);
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn set_rect(window: &WebviewWindow, x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
     window
         .set_size(tauri::PhysicalSize::new(w as u32, h as u32))

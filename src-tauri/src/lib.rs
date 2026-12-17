@@ -845,7 +845,27 @@ mod mouse {
     }
 
     /// Points to physical pixels the way tao does it: by the main display's backing scale.
+    /// Cached for a second: drag and toss call cursor() every frame, and copying the display
+    /// mode each time is the slow part of a step.
     fn main_scale() -> f64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::OnceLock;
+        use std::time::Instant;
+        static BASE: OnceLock<Instant> = OnceLock::new();
+        static SCALE_BITS: AtomicU64 = AtomicU64::new(0);
+        static READ_AT_MS: AtomicU64 = AtomicU64::new(0);
+        let now = BASE.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1;
+        let bits = SCALE_BITS.load(Ordering::Relaxed);
+        if bits != 0 && now.saturating_sub(READ_AT_MS.load(Ordering::Relaxed)) < 1000 {
+            return f64::from_bits(bits);
+        }
+        let scale = read_main_scale();
+        SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);
+        READ_AT_MS.store(now, Ordering::Relaxed);
+        scale
+    }
+
+    fn read_main_scale() -> f64 {
         unsafe {
             let mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
             if mode.is_null() {

@@ -2309,6 +2309,7 @@ button.stop-btn {
   transform: none !important;
   max-width: none !important;
   max-height: none !important;
+  position-try-fallbacks: none !important;
 }
 .orb-panel[data-laid="1"],
 .orb-panel[data-laid="1"] > [data-glass-list],
@@ -2825,7 +2826,9 @@ button.copy-btn.is-done {
   --panel-pad: 12px;
   padding: 0 !important;
   border-radius: var(--panel-radius) !important;
-  overflow: hidden !important;
+  /* clip, not hidden: a hidden box is still a scroll container, and WebKit (macOS) scrolls it
+     to reveal the focused composer, which slid the whole panel up inside its own clip. */
+  overflow: clip !important;
   clip-path: inset(0 round var(--panel-radius));
 }
 .orb-panel > [data-glass-list] {

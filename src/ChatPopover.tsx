@@ -123,6 +123,20 @@ export function ChatPopover({
   }, [wanted, pressed]);
   const showPopover = wanted && pressed;
 
+  // The panel is placed by the layout and never scrolls as a whole (its thread scrolls inside).
+  // WebKit can still scroll a clipped box to reveal the focused composer, which slides the panel's
+  // content up out of its own frame; put it back whenever that happens.
+  useEffect(() => {
+    const onScroll = (event: Event) => {
+      const el = event.target;
+      if (!(el instanceof HTMLElement) || !el.classList.contains("orb-panel")) return;
+      if (el.scrollTop !== 0) el.scrollTop = 0;
+      if (el.scrollLeft !== 0) el.scrollLeft = 0;
+    };
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, []);
+
   // v0.8.3: panel size (logical px), remembered in settings. Default 520x680, min 420x520.
   const [panel, setPanel] = useState({ width: 520, height: 680 });
   const panelRef = useRef(panel);
