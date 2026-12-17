@@ -7,6 +7,7 @@ import { AvatarFigure } from "./AvatarFigure";
 import { FluffyFigure } from "./FluffyFigure";
 import { VisiFigure } from "./VisiFigure";
 import { TensionFigure } from "./TensionFigure";
+import { WinkfoldFigure } from "./WinkfoldFigure";
 import { entryFor, type Character, type Motion, type StateName } from "./registry";
 
 /** Must match layout.rs / companion.ts: where the companion's feet rest in the window. */
@@ -58,6 +59,13 @@ export function CharacterView({ character, state, facing, paused, error = false,
     return (
       <div className="char-stage" data-state={state}>
         <TensionFigure key={character.id} character={character} state={state} running={visible && !paused} still={reduced} error={error} />
+      </div>
+    );
+  }
+  if (type === "winkfold") {
+    return (
+      <div className="char-stage" data-state={state}>
+        <WinkfoldFigure key={character.id} character={character} state={state} running={visible && !paused} still={reduced} error={error} />
       </div>
     );
   }

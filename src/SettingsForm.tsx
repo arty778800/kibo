@@ -10,6 +10,8 @@ import {
   fluffyPlay,
   fluffyPreview,
 } from "./characters/FluffyFigure";
+import { Avatar } from "@winkfold/avatars";
+import type { AvatarShape } from "@winkfold/avatars/core";
 import { DEFAULT_VISI_FIGURE, VISI_FEELINGS, VISI_FIGURES, setVisiFigure, visiPlay } from "./characters/VisiFigure";
 import { clearHistory, errorText, getSettings, quitApp, saveSettings, type Settings } from "./api";
 import { ActionsEditor } from "./ActionsEditor";
@@ -368,7 +370,21 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
                         checked={(settings.skin || DEFAULT_CHARACTER) === character.id}
                         onChange={() => patch({ skin: character.id })}
                       />
-                      <span className="character-name">{character.name}</span>
+                      <span className="character-option-head">
+                        {character.type === "winkfold" && character.winkfold && (
+                          <span className="character-winkfold-preview" aria-hidden="true">
+                            <Avatar
+                              avatar={character.winkfold}
+                              size={32}
+                              shape={(character.winkfoldShape ?? "circle") as AvatarShape}
+                              motion="hover"
+                              interactive
+                              embedStyles={false}
+                            />
+                          </span>
+                        )}
+                        <span className="character-name">{character.name}</span>
+                      </span>
                       {character.description && <span className="character-note">{character.description}</span>}
                     </label>
                   ))}

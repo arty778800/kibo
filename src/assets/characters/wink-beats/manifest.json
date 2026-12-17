@@ -1,0 +1,24 @@
+{
+  "id": "wink-beats",
+  "name": "Beats",
+  "type": "winkfold",
+  "description": "A retro pixel Winkfold buddy wearing headphones that bobs along while Sidekix works and talks.",
+  "credits": "Winkfold avatars (@winkfold/avatars) by Aditya (github.com/adityakodez/winkfold), MIT license.",
+  "winkfold": "pixels/headphones",
+  "winkfoldShape": "squircle",
+  "winkfoldSize": 124,
+  "footY": 0.94,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {
+      "aura": "listening"
+    },
+    "thinking": {
+      "aura": "thinking"
+    },
+    "talking": {
+      "aura": "talking"
+    }
+  }
+}

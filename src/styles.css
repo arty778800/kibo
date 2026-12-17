@@ -4617,3 +4617,81 @@ html.is-melded .app:not(.is-open):not(.is-menu) button.latch-badge {
 .perm-expanded-head {
   padding: 8px 14px;
 }
+
+/* Winkfold animated SVG companions (@winkfold/avatars, MIT). */
+.char-winkfold-body {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.34));
+  transform-origin: 50% 82%;
+  transition: transform 0.22s ease, filter 0.22s ease;
+}
+
+.char-winkfold[data-error="1"] .char-winkfold-body {
+  filter: drop-shadow(0 6px 14px rgba(255, 80, 64, 0.48));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .char-winkfold[data-running="1"][data-state="idle"] .char-winkfold-body,
+  .char-winkfold[data-running="1"][data-state="startup"] .char-winkfold-body {
+    animation: char-winkfold-float 3.6s ease-in-out infinite;
+  }
+
+  .char-winkfold[data-running="1"][data-state="listening"] .char-winkfold-body {
+    animation: char-winkfold-listen 1.4s ease-in-out infinite;
+  }
+
+  .char-winkfold[data-running="1"][data-state="thinking"] .char-winkfold-body {
+    animation: char-winkfold-think 1.1s ease-in-out infinite;
+  }
+
+  .char-winkfold[data-running="1"][data-state="talking"] .char-winkfold-body {
+    animation: char-winkfold-talk 0.56s ease-in-out infinite;
+  }
+
+  .char-winkfold[data-running="1"][data-pop="1"] .char-winkfold-body {
+    animation: char-winkfold-pop 0.46s cubic-bezier(0.22, 1.4, 0.36, 1) 1;
+  }
+}
+
+@keyframes char-winkfold-float {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-4px) scale(1.015); }
+}
+
+@keyframes char-winkfold-listen {
+  0%, 100% { transform: translateY(-1px) scale(1.03); }
+  50% { transform: translateY(-5px) scale(1.055); }
+}
+
+@keyframes char-winkfold-think {
+  0%, 100% { transform: translateY(0) rotate(-1.6deg) scale(0.99); }
+  50% { transform: translateY(-4px) rotate(1.6deg) scale(1.02); }
+}
+
+@keyframes char-winkfold-talk {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  45% { transform: translateY(-5px) scale(1.035, 0.975); }
+}
+
+@keyframes char-winkfold-pop {
+  0% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-9px) scale(1.09, 0.94); }
+  70% { transform: translateY(1px) scale(0.97, 1.03); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.character-option-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.character-winkfold-preview {
+  display: inline-flex;
+  flex-shrink: 0;
+  line-height: 0;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25));
+}

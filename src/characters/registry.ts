@@ -4,7 +4,7 @@
 
 export const STATE_NAMES = ["startup", "idle", "listening", "thinking", "talking", "walking", "sitting"] as const;
 export type StateName = (typeof STATE_NAMES)[number];
-export type CharacterType = "builtin" | "sprite" | "lottie" | "still" | "avatar" | "fluffy" | "visi" | "tension";
+export type CharacterType = "builtin" | "sprite" | "lottie" | "still" | "avatar" | "fluffy" | "visi" | "tension" | "winkfold";
 export type Aura = "listening" | "thinking" | "talking" | "error" | "gold";
 /** Still images move with cheap transforms set on a low-rate timer (never rAF). */
 export type Motion = "none" | "bob" | "breathe" | "bounce" | "hop" | "talk";
@@ -76,6 +76,10 @@ export interface Manifest {
   /** Tension (the live mesh from Hunter Tyler's Motion Lab): the canvas square in CSS px; footY is where the
    *  flat sheet's bottom edge sits in it (0..1 from the top). */
   tensionSize?: number;
+  /** Winkfold (@winkfold/avatars, MIT): avatar id (e.g. "blocks/curious-tilt"), frame shape, and square size in CSS px. */
+  winkfold?: string;
+  winkfoldShape?: "auto" | "circle" | "squircle" | "square";
+  winkfoldSize?: number;
   states: Partial<Record<StateName, StateEntry>>;
 }
 
@@ -91,14 +95,15 @@ export function validManifest(value: unknown): value is Manifest {
   const m = value as Partial<Manifest>;
   if (typeof m.id !== "string" || !/^[a-z0-9-]+$/.test(m.id)) return false;
   if (typeof m.name !== "string" || !m.name.trim()) return false;
-  if (m.type !== "builtin" && m.type !== "sprite" && m.type !== "lottie" && m.type !== "still" && m.type !== "avatar" && m.type !== "fluffy" && m.type !== "visi" && m.type !== "tension") return false;
+  if (m.type !== "builtin" && m.type !== "sprite" && m.type !== "lottie" && m.type !== "still" && m.type !== "avatar" && m.type !== "fluffy" && m.type !== "visi" && m.type !== "tension" && m.type !== "winkfold") return false;
+  if (m.type === "winkfold" && (typeof m.winkfold !== "string" || !m.winkfold)) return false;
   if (m.type === "fluffy" && (typeof m.fluffy !== "string" || !m.fluffy)) return false;
   if (m.type === "avatar" && (typeof m.avatar !== "string" || !m.avatar.endsWith(".avatar.json"))) return false;
   if (!m.states || typeof m.states !== "object" || !m.states.idle) return false;
   for (const [name, entry] of Object.entries(m.states)) {
     if (!(STATE_NAMES as readonly string[]).includes(name) || !entry || typeof entry !== "object") return false;
     const type = entry.type ?? m.type;
-    if (type !== "builtin" && type !== "avatar" && type !== "fluffy" && type !== "visi" && type !== "tension" && typeof entry.file !== "string") return false;
+    if (type !== "builtin" && type !== "avatar" && type !== "fluffy" && type !== "visi" && type !== "tension" && type !== "winkfold" && typeof entry.file !== "string") return false;
     if (type === "sprite" && (!m.cell || !entry.frames || entry.frames < 1)) return false;
   }
   return true;
@@ -123,7 +128,20 @@ function folderOf(path: string) {
 }
 
 /** v0.9.0: the companion picker order. Anything else follows by name. */
-const PICKER_ORDER = ["art", "grok-bot", "tama", "ditto", "droid", "visi", "tension"];
+const PICKER_ORDER = [
+  "art",
+  "grok-bot",
+  "tama",
+  "ditto",
+  "droid",
+  "visi",
+  "tension",
+  "wink-tilt",
+  "wink-starry",
+  "wink-tabby",
+  "wink-giddy",
+  "wink-beats",
+];
 
 export const CHARACTERS: Character[] = Object.entries(manifests)
   .filter(([, manifest]) => validManifest(manifest))

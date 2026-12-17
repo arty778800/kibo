@@ -1,0 +1,24 @@
+{
+  "id": "wink-starry",
+  "name": "Starry",
+  "type": "winkfold",
+  "description": "A sunny Winkfold doodle with starry eyes that tilts its face toward your pointer.",
+  "credits": "Winkfold avatars (@winkfold/avatars) by Aditya (github.com/adityakodez/winkfold), MIT license.",
+  "winkfold": "doodles/starry-grin",
+  "winkfoldShape": "circle",
+  "winkfoldSize": 126,
+  "footY": 0.94,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {
+      "aura": "listening"
+    },
+    "thinking": {
+      "aura": "thinking"
+    },
+    "talking": {
+      "aura": "talking"
+    }
+  }
+}
