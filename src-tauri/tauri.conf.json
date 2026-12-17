@@ -70,6 +70,12 @@
         "displayLanguageSelector": false,
         "startMenuFolder": "Sidekix"
       }
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist",
+      "infoPlist": "Info.plist"
     }
   }
 }

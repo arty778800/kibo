@@ -93,6 +93,12 @@ windows = { version = "0.61", features = [
   "Win32_System_WinRT",
 ] }
 
+# v0.9.6 macOS port: the API key and connector secrets in the macOS Keychain, and the image
+# crate for window/snip encoding (shared code in winctx.rs uses it on every platform).
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", features = ["apple-native"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
 [target.x86_64-unknown-linux-gnu.dependencies]
 x11rb = "0.14.0"
 

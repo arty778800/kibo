@@ -208,7 +208,26 @@ pub fn upgrade_playwright(dir: &Path) {
     }
 }
 
-/// Microsoft's Playwright MCP, driving Edge in a profile of its own (never the user's own).
+/// Playwright MCP arguments. Windows and Linux drive Edge ("msedge"); macOS rarely has Edge, so
+/// there the browser flag is left out and Playwright MCP uses its default (Chrome).
+fn playwright_args(profile: &Path, config: &Path) -> Vec<String> {
+    let mut args = vec!["-y".to_string(), PLAYWRIGHT_PACKAGE.to_string()];
+    if !cfg!(target_os = "macos") {
+        args.push("--browser".into());
+        args.push("msedge".into());
+    }
+    args.extend([
+        "--user-data-dir".to_string(),
+        profile.display().to_string(),
+        "--config".to_string(),
+        config.display().to_string(),
+        "--caps".to_string(),
+        "vision".to_string(),
+    ]);
+    args
+}
+
+/// Microsoft's Playwright MCP, driving a browser in a profile of its own (never the user's own).
 pub fn playwright_preset(dir: &Path) -> Server {
     let profile = dir.join("browser-profile");
     Server {
@@ -217,18 +236,7 @@ pub fn playwright_preset(dir: &Path) -> Server {
         enabled: true,
         transport: Transport::Stdio,
         command: "npx".into(),
-        args: vec![
-            "-y".into(),
-            PLAYWRIGHT_PACKAGE.into(),
-            "--browser".into(),
-            "msedge".into(),
-            "--user-data-dir".into(),
-            profile.display().to_string(),
-            "--config".into(),
-            playwright_config(dir).display().to_string(),
-            "--caps".into(),
-            "vision".into(),
-        ],
+        args: playwright_args(&profile, &playwright_config(dir)),
         approval: Approval::Ask,
         always_tools: PLAYWRIGHT_FREE.iter().map(|t| t.to_string()).collect(),
         // Runs any code on the page: off until the user switches it on.
@@ -264,11 +272,48 @@ fn write_local_script(dir: &Path) -> PathBuf {
     path
 }
 
-/// The bundled MarkItDown converter next to sidekix.exe.
+/// The bundled MarkItDown converter next to sidekix.exe (or in Contents/MacOS of Sidekix.app).
 fn markitdown_exe() -> PathBuf {
     let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
-    let names = ["markitdown.exe", "markitdown-x86_64-pc-windows-msvc.exe", "markitdown"];
+    let names = [
+        "markitdown.exe",
+        "markitdown-x86_64-pc-windows-msvc.exe",
+        "markitdown",
+        "markitdown-aarch64-apple-darwin",
+        "markitdown-x86_64-apple-darwin",
+    ];
     names.iter().map(|n| dir.join(n)).find(|p| p.is_file()).unwrap_or_else(|| dir.join(names[0]))
+}
+
+/// Folders where Homebrew (Apple Silicon, then Intel) puts node, npx and python3.
+#[cfg(target_os = "macos")]
+const MAC_EXTRA_PATH: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin"];
+
+/// PATH with any missing entries of extra appended, or None when nothing is missing.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn path_with(current: Option<std::ffi::OsString>, extra: &[&str]) -> Option<std::ffi::OsString> {
+    let mut dirs: Vec<PathBuf> = current.as_deref().map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
+    let before = dirs.len();
+    for dir in extra {
+        if !dirs.iter().any(|d| d == Path::new(dir)) {
+            dirs.push(PathBuf::from(dir));
+        }
+    }
+    if dirs.len() == before {
+        return None;
+    }
+    std::env::join_paths(dirs).ok()
+}
+
+/// macOS: an app opened from Finder or the Dock gets a bare PATH (/usr/bin:/bin:/usr/sbin:/sbin),
+/// so Homebrew's node, npx and python3 would look missing to stdio connectors. Called once at the
+/// very start of run(), before any other thread exists, so changing the environment is safe.
+#[cfg(target_os = "macos")]
+pub fn augment_gui_path() {
+    if let Some(path) = path_with(std::env::var_os("PATH"), MAC_EXTRA_PATH) {
+        // SAFETY: runs first thing in run(), while the process is still single-threaded.
+        unsafe { std::env::set_var("PATH", path) };
+    }
 }
 
 /// Is Node.js installed? Checked on PATH only; nothing is downloaded.
@@ -1272,6 +1317,25 @@ pub fn result_text(result: &Value) -> (String, Vec<(String, String)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gui_path_gets_missing_homebrew_folders_once() {
+        let joined = std::env::join_paths(["/usr/bin", "/bin"]).unwrap();
+        let added = path_with(Some(joined), &["/opt/homebrew/bin", "/usr/local/bin"]).unwrap();
+        let dirs: Vec<PathBuf> = std::env::split_paths(&added).collect();
+        assert_eq!(dirs, ["/usr/bin", "/bin", "/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+        assert!(path_with(Some(added), &["/opt/homebrew/bin", "/usr/local/bin"]).is_none());
+        assert_eq!(path_with(None, &["/opt/homebrew/bin"]).map(PathBuf::from), Some(PathBuf::from("/opt/homebrew/bin")));
+    }
+
+    #[test]
+    fn playwright_uses_edge_except_on_macos() {
+        let args = playwright_args(Path::new("profile"), Path::new("cfg.json"));
+        assert_eq!(&args[..2], ["-y", PLAYWRIGHT_PACKAGE]);
+        assert_eq!(args.iter().any(|a| a == "msedge"), !cfg!(target_os = "macos"));
+        assert!(args.windows(2).any(|w| w[0] == "--caps" && w[1] == "vision"));
+        assert!(args.windows(2).any(|w| w[0] == "--user-data-dir" && w[1] == "profile"));
+    }
 
     fn temp(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("orb-mcp-{name}-{}", std::process::id()));

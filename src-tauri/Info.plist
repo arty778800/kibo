@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS port: merged by Tauri into Sidekix.app/Contents/Info.plist. Windows and Linux ignore it. -->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Sidekix listens only while you hold the talk key or press the mic button, so you can talk to Grok by voice.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Sidekix captures a window or an area of your screen only when you ask it to, so Grok can see what you are asking about.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Sidekix opens apps and links for you when you ask it to.</string>
+</dict>
+</plist>

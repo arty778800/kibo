@@ -26,6 +26,23 @@ fn require_key(settings: &Settings) -> Result<(), String> {
     }
 }
 
+/// The upload's file name for a recording type: WebM/Opus from WebView2 and WebKitGTK, MP4/AAC from
+/// macOS WKWebView, and WAV/MP3/Ogg for anything else that shows up.
+fn stt_filename(mime: &str) -> &'static str {
+    let mime = mime.to_ascii_lowercase();
+    if mime.contains("wav") {
+        "speech.wav"
+    } else if mime.contains("mpeg") || mime.contains("mp3") {
+        "speech.mp3"
+    } else if mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac") {
+        "speech.m4a"
+    } else if mime.contains("ogg") {
+        "speech.ogg"
+    } else {
+        "speech.webm"
+    }
+}
+
 #[tauri::command]
 pub async fn transcribe(app: tauri::AppHandle, audio_base64: String, mime: String) -> Result<String, String> {
     let settings = settings::load(&app)?.normalized();
@@ -44,13 +61,7 @@ pub async fn transcribe(app: tauri::AppHandle, audio_base64: String, mime: Strin
     } else {
         "audio/webm".into()
     };
-    let filename = if mime.contains("wav") {
-        "speech.wav"
-    } else if mime.contains("mpeg") || mime.contains("mp3") {
-        "speech.mp3"
-    } else {
-        "speech.webm"
-    };
+    let filename = stt_filename(&mime);
     let part = reqwest::multipart::Part::bytes(bytes)
         .file_name(filename)
         .mime_str(&mime.split(';').next().unwrap_or("audio/webm"))
@@ -131,4 +142,21 @@ pub async fn speak(app: tauri::AppHandle, text: String) -> Result<String, String
         return Err("xAI returned silent audio.".into());
     }
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stt_filename;
+
+    #[test]
+    fn recordings_keep_their_file_type() {
+        assert_eq!(stt_filename("audio/webm;codecs=opus"), "speech.webm");
+        assert_eq!(stt_filename("audio/webm"), "speech.webm");
+        assert_eq!(stt_filename("audio/mp4"), "speech.m4a");
+        assert_eq!(stt_filename("audio/mp4;codecs=mp4a.40.2"), "speech.m4a");
+        assert_eq!(stt_filename("audio/x-m4a"), "speech.m4a");
+        assert_eq!(stt_filename("audio/ogg;codecs=opus"), "speech.ogg");
+        assert_eq!(stt_filename("audio/wav"), "speech.wav");
+        assert_eq!(stt_filename("audio/mpeg"), "speech.mp3");
+    }
 }

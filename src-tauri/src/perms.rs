@@ -345,7 +345,15 @@ pub fn permissions_clear_activity(app: AppHandle) -> Result<PermissionsView, Str
 pub fn permissions_open_workspace(app: AppHandle) -> Result<(), String> {
     let dir = crate::tools::workspace_dir(&app);
     let _ = std::fs::create_dir_all(&dir);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        return std::process::Command::new("open")
+            .arg(files::plain(&dir))
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("Could not open the folder in Finder: {err}"));
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         return std::process::Command::new("xdg-open")
             .arg(files::plain(&dir))

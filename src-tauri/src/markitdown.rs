@@ -25,7 +25,16 @@ pub fn is_doc_ext(ext: &str) -> bool {
 
 fn sidecar() -> Option<PathBuf> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let names = ["markitdown.exe", "markitdown-x86_64-pc-windows-msvc.exe", "markitdown", "markitdown-x86_64-unknown-linux-gnu"];
+    let names = [
+        "markitdown.exe",
+        "markitdown-x86_64-pc-windows-msvc.exe",
+        "markitdown",
+        "markitdown-x86_64-unknown-linux-gnu",
+        // macOS: Tauri copies the sidecar into Sidekix.app/Contents/MacOS as plain "markitdown";
+        // the triple names cover dev runs from target/.
+        "markitdown-aarch64-apple-darwin",
+        "markitdown-x86_64-apple-darwin",
+    ];
     if let Some(found) = names.iter().map(|name| dir.join(name)).find(|path| path.is_file()) {
         return Some(found);
     }

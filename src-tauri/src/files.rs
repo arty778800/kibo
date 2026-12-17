@@ -412,7 +412,16 @@ fn open_with_shell(path: &str) -> Result<(), String> {
         .map_err(|err| format!("Could not open the document: {err}"))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn open_with_shell(path: &str) -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("Could not open the document: {err}"))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn open_with_shell(path: &str) -> Result<(), String> {
     std::process::Command::new("xdg-open")
         .arg(path)
@@ -431,7 +440,18 @@ fn reveal_in_explorer(path: &str) -> Result<(), String> {
         .map_err(|err| format!("Could not open Explorer: {err}"))
 }
 
-#[cfg(not(windows))]
+/// macOS: select the file in a Finder window.
+#[cfg(target_os = "macos")]
+fn reveal_in_explorer(path: &str) -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg("-R")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("Could not open Finder: {err}"))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn reveal_in_explorer(path: &str) -> Result<(), String> {
     let folder = Path::new(path).parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from(path));
     std::process::Command::new("xdg-open")

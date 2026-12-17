@@ -27,6 +27,17 @@ export function liveLevel(): number {
   return Math.min(1, Math.sqrt(sum / levelSamples.length) * 3.4);
 }
 
+/**
+ * The first recording format this webview supports. WebView2 (Windows) and WebKitGTK record WebM/Opus;
+ * WKWebView (macOS) records MP4/AAC. "" means the browser default. The format actually used is
+ * read back from the recorder and sent to Rust with the bytes, so xAI gets the right file type.
+ */
+const RECORDER_MIMES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/ogg;codecs=opus"];
+function recorderMime(): string {
+  if (typeof MediaRecorder.isTypeSupported !== "function") return "";
+  return RECORDER_MIMES.find((type) => MediaRecorder.isTypeSupported(type)) ?? "";
+}
+
 export async function startMic(): Promise<void> {
   if (recorder && recorder.state === "recording") return;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -37,9 +48,8 @@ export async function startMic(): Promise<void> {
   analyser.fftSize = 256;
   node.connect(analyser);
   micAnalyser = analyser;
-  const preferred = "audio/webm;codecs=opus";
-  const mime = MediaRecorder.isTypeSupported(preferred) ? preferred : "audio/webm";
-  const rec = new MediaRecorder(stream, { mimeType: mime });
+  const mime = recorderMime();
+  const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
   chunks = [];
   rec.ondataavailable = (event) => {
     if (event.data.size > 0) chunks.push(event.data);

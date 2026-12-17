@@ -104,6 +104,9 @@ impl Default for AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // macOS port: a Finder/Dock launch has a bare PATH; add Homebrew's folders before any thread starts.
+    #[cfg(target_os = "macos")]
+    mcp::augment_gui_path();
     // v0.8.27: a panic leaves a short crash.log (no paths, no secrets) next to settings.json.
     // Keep settings, chats and logs from an install made under the old name.
     diag::migrate_legacy_config_dir();

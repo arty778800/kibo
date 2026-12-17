@@ -1,0 +1,123 @@
+name: macOS build
+
+# Builds the Sidekix macOS app (.app + .dmg) on Apple Silicon runners and uploads them as artifacts.
+# The bundle is ad-hoc signed (no Apple Developer ID yet); see docs/macos-port.md for opening it.
+
+on:
+  push:
+    branches: [mac-port]
+  pull_request:
+    branches: [main, mac-port]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Rust target: Apple Silicon only (fast) or universal (Apple Silicon + Intel)"
+        type: choice
+        default: aarch64-apple-darwin
+        options:
+          - aarch64-apple-darwin
+          - universal-apple-darwin
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build macOS app
+    runs-on: macos-latest
+    env:
+      TARGET: ${{ inputs.target || 'aarch64-apple-darwin' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Type-check frontend
+        run: npx tsc --noEmit
+
+      - name: Frontend tests
+        run: node --test src/approvalStack.test.mjs
+
+      # bundle.externalBin needs binaries/markitdown-<target> (tauri-build checks it even for
+      # cargo check), so this runs first. Build the real converter; if that fails, ship a stub
+      # that reports the converter as missing so the app still builds and bundles.
+      - name: Build MarkItDown sidecar
+        continue-on-error: true
+        run: bash tools/markitdown/build-macos.sh aarch64-apple-darwin
+
+      - name: Place sidecar for the target
+        run: |
+          set -euo pipefail
+          bin=src-tauri/binaries
+          mkdir -p "$bin"
+          if [ ! -x "$bin/markitdown-aarch64-apple-darwin" ]; then
+            echo "::warning::MarkItDown sidecar build failed; bundling a stub (document conversion off)."
+            printf '#!/bin/sh\necho "The MarkItDown converter is not included in this Sidekix build." >&2\nexit 1\n' > "$bin/markitdown-aarch64-apple-darwin"
+            chmod +x "$bin/markitdown-aarch64-apple-darwin"
+          fi
+          if [ "$TARGET" = "universal-apple-darwin" ]; then
+            # Universal bundles look for markitdown-universal-apple-darwin. The converter is built
+            # for Apple Silicon only, so on Intel Macs document conversion reports an error.
+            cp "$bin/markitdown-aarch64-apple-darwin" "$bin/markitdown-universal-apple-darwin"
+          fi
+          ls -l "$bin"
+
+      # Cargo.lock already lists the macOS-only crates; no --locked here so a macOS-only
+      # transitive change can never block the build (the Windows CI keeps --locked).
+      - name: Cargo check
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+
+      - name: Cargo test
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: Build app and dmg
+        run: npx tauri build --target "$TARGET" --bundles app,dmg
+
+      - name: Collect artifacts
+        id: collect
+        run: |
+          set -euo pipefail
+          bundle="src-tauri/target/$TARGET/release/bundle"
+          mkdir -p out
+          cp "$bundle"/dmg/*.dmg out/
+          ditto -c -k --keepParent "$bundle/macos/Sidekix.app" "out/Sidekix-macos-$TARGET.app.zip"
+          ls -l out
+          if [ "$TARGET" = "universal-apple-darwin" ]; then
+            echo "name=sidekix-macos-universal" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=sidekix-macos-arm64" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.collect.outputs.name }}-dmg
+          path: out/*.dmg
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.collect.outputs.name }}-app
+          path: out/*.app.zip
+          if-no-files-found: error

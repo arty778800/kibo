@@ -3,7 +3,7 @@
 //! The model never gets to choose an executable path.
 
 use std::path::PathBuf;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,7 +92,20 @@ pub fn open_url(url: &str) -> Result<String, String> {
     Ok(format!("Opening {url}."))
 }
 
-#[cfg(not(windows))]
+/// macOS: hand the address to the default browser through the open command.
+#[cfg(target_os = "macos")]
+pub fn open_url(url: &str) -> Result<String, String> {
+    if !is_safe_http_url(url) {
+        return Err("That is not an http or https address.".into());
+    }
+    std::process::Command::new("open")
+        .arg(url.trim())
+        .spawn()
+        .map_err(|err| format!("macOS couldn't open that: {err}"))?;
+    Ok(format!("Opening {}.", url.trim()))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn open_url(url: &str) -> Result<String, String> {
     if !is_safe_http_url(url) {
         return Err("That is not an http or https address.".into());
@@ -110,7 +123,60 @@ pub fn open_app(name: &str) -> Result<String, String> {
     Ok(format!("Opening {}.", shortcut.name))
 }
 
-#[cfg(not(windows))]
+/// macOS: match the spoken name against installed .app bundles (as the Start Menu is matched on
+/// Windows), then "open -a" the bundle that was found. The model still never picks a path.
+#[cfg(target_os = "macos")]
+pub fn open_app(name: &str) -> Result<String, String> {
+    let bundles = mac_app_bundles();
+    let Some(app) = best_match(name, &bundles) else {
+        return Err(format!("Couldn't find an app named \"{name}\" in Applications."));
+    };
+    std::process::Command::new("open")
+        .arg("-a")
+        .arg(&app.path)
+        .spawn()
+        .map_err(|err| format!("macOS couldn't open {}: {err}", app.name))?;
+    Ok(format!("Opening {}.", app.name))
+}
+
+#[cfg(target_os = "macos")]
+fn mac_app_bundles() -> Vec<Shortcut> {
+    let mut roots = vec![
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Applications"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        roots.push(PathBuf::from(home).join("Applications"));
+    }
+    let mut found = Vec::new();
+    for root in roots {
+        collect_apps(&root, 0, &mut found);
+    }
+    found
+}
+
+/// .app bundles under dir, also one folder deep (Utilities, vendor folders like "Adobe X").
+#[cfg(target_os = "macos")]
+fn collect_apps(dir: &Path, depth: u8, out: &mut Vec<Shortcut>) {
+    if depth > 1 || out.len() > 2000 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("app") {
+            if let Some(name) = path.file_stem().and_then(|stem| stem.to_str()) {
+                out.push(Shortcut { name: name.to_string(), path });
+            }
+        } else if path.is_dir() {
+            collect_apps(&path, depth + 1, out);
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn open_app(name: &str) -> Result<String, String> {
     let _ = name;
     Err("Opening apps is set up for Windows.".into())

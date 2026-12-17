@@ -61,16 +61,29 @@ pub fn scrub_paths(text: &str) -> String {
     out
 }
 
+/// The folder that holds Sidekix's config folder, matching Tauri's app_config_dir():
+/// %APPDATA% on Windows, ~/.config on Linux, ~/Library/Application Support on macOS.
+fn config_base() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+    }
+}
+
 /// Where Sidekix keeps settings.json, before Tauri is up (a panic can come early).
 fn config_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    let base = config_base()?;
     Some(base.join("com.sidekix.app"))
 }
 
 /// Copies settings, chats and logs from the folder used before the rename into the new one,
 /// once, when the new folder does not exist yet. The old folder is left as is.
 pub fn migrate_legacy_config_dir() {
-    let Some(base) = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))) else { return };
+    let Some(base) = config_base() else { return };
     let new = base.join("com.sidekix.app");
     let old = base.join(LEGACY_CONFIG_DIR);
     if new.exists() || !old.is_dir() {
