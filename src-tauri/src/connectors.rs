@@ -295,6 +295,10 @@ pub async fn run(ctx: &ToolCtx<'_>, target: &Target, arguments: &str) -> (String
             Err(err) => ("error", Err(format!("error: {err}"))),
         },
     };
+    // v0.9.5.5: playbook memory records every successful browser step (navigation, setup, actions).
+    let ok = matches!(&outcome, Ok((text, _)) if !text.starts_with("error: "));
+    let result_text = match &outcome { Ok((text, _)) => text.as_str(), Err(_) => "" };
+    crate::playbook::on_connector(ctx.host.request_id(), &target.tool, &args, result_text, ok);
     ctx.host.log(&format!("mcp: {label} -> {word}"));
     ctx.host.activity(Activity {
         at: crate::tools::now_ms(),

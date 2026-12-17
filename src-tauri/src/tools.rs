@@ -303,6 +303,13 @@ pub async fn run(ctx: &ToolCtx<'_>, name: &str, arguments: &str) -> String {
         _ => Err(format!("Sidekix does not have a tool named {name}.")),
         }
     };
+    // v0.9.5.5: playbook memory records open_url as a navigation step.
+    if name == "open_url" {
+        let mut nav = serde_json::Map::new();
+        nav.insert("url".into(), Value::String(text("url")));
+        let ok = matches!(&result, Ok(out) if !out.starts_with("error") && !out.starts_with("denied"));
+        crate::playbook::on_connector(ctx.host.request_id(), "open_url", &nav, result.as_deref().unwrap_or(""), ok);
+    }
     let summary = match &result {
         Ok(_) => "ok".to_string(),
         Err(err) => err.chars().take(160).collect(),
