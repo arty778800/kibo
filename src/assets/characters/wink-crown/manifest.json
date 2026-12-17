@@ -1,12 +1,12 @@
 {
-  "id": "wink-starry",
-  "name": "Starry",
+  "id": "wink-crown",
+  "name": "Crown",
   "type": "winkfold",
-  "description": "A sunny Winkfold doodle with starry eyes that tilts its face toward your pointer.",
+  "description": "A royal blue retro pixel Winkfold buddy with a gold crown that tilts its head toward your cursor and bobs along while Sidekix works and talks.",
   "credits": "Winkfold avatars (@winkfold/avatars) by Aditya (github.com/adityakodez/winkfold), MIT license.",
-  "winkfold": "doodles/starry-grin",
-  "winkfoldShape": "circle",
-  "winkfoldSize": 126,
+  "winkfold": "pixels/crown",
+  "winkfoldShape": "squircle",
+  "winkfoldSize": 124,
   "footY": 0.94,
   "states": {
     "startup": {},

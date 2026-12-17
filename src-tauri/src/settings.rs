@@ -66,6 +66,8 @@ pub const DEFAULT_VISI_FIGURE: &str = "visitor";
 /// Companions that no longer ship; a saved choice of one of these falls back to `DEFAULT_SKIN`.
 const REMOVED_SKINS: &[&str] = &[
     "question-block", "mikan", "usagi", "kuma", "neko", "maru", "sankaku", "hoshi", "shikaku", "kokoro",
+    // The Winkfold Tabby and Starry companions, swapped for Crown and Kitty.
+    "wink-tabby", "wink-starry",
 ];
 
 fn default_glass_shape() -> String {

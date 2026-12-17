@@ -1,12 +1,12 @@
 {
-  "id": "wink-tabby",
-  "name": "Tabby",
+  "id": "wink-cat",
+  "name": "Kitty",
   "type": "winkfold",
-  "description": "A reactive Winkfold tabby cat that shifts between curious, delighted, and sleepy with Sidekix's mood.",
+  "description": "A pink retro pixel Winkfold buddy with cat ears that tilts its head toward your cursor and bobs along while Sidekix works and talks.",
   "credits": "Winkfold avatars (@winkfold/avatars) by Aditya (github.com/adityakodez/winkfold), MIT license.",
-  "winkfold": "profiles/tabby-cat",
-  "winkfoldShape": "circle",
-  "winkfoldSize": 126,
+  "winkfold": "pixels/cat-ears",
+  "winkfoldShape": "squircle",
+  "winkfoldSize": 124,
   "footY": 0.94,
   "states": {
     "startup": {},

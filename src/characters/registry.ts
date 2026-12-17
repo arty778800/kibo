@@ -137,10 +137,10 @@ const PICKER_ORDER = [
   "visi",
   "tension",
   "wink-tilt",
-  "wink-starry",
-  "wink-tabby",
   "wink-giddy",
   "wink-beats",
+  "wink-crown",
+  "wink-cat",
 ];
 
 export const CHARACTERS: Character[] = Object.entries(manifests)

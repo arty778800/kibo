@@ -68,10 +68,10 @@ const MELD_PALETTES: Record<string, MeldPalette> = {
   visi: { body: "#3b4fc8", hi: "#9fd8ff", glow: "rgba(160, 205, 255, 0.55)" },
   tension: { body: "#2a2630", hi: "#e8c9a6", glow: "rgba(240, 190, 140, 0.5)" },
   "wink-tilt": { body: "#0d6ec9", hi: "#74c2ff", glow: "rgba(74, 178, 255, 0.55)" },
-  "wink-starry": { body: "#c4842f", hi: "#ffd992", glow: "rgba(255, 200, 110, 0.55)" },
-  "wink-tabby": { body: "#b87c4b", hi: "#f1c79c", glow: "rgba(244, 192, 138, 0.52)" },
   "wink-giddy": { body: "#d47b84", hi: "#ffd0d5", glow: "rgba(255, 170, 185, 0.55)" },
   "wink-beats": { body: "#5d3fb3", hi: "#bda4ff", glow: "rgba(164, 132, 255, 0.55)" },
+  "wink-crown": { body: "#274fa8", hi: "#f3d46b", glow: "rgba(110, 150, 255, 0.55)" },
+  "wink-cat": { body: "#c04f84", hi: "#ffc2dc", glow: "rgba(255, 140, 190, 0.55)" },
 };
 
 export function meldPalette(skin: string): MeldPalette {
