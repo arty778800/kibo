@@ -38,6 +38,8 @@ mod stats;
 mod tip;
 mod tools;
 mod perms;
+mod piano_map;
+mod dialogs;
 mod voice;
 mod winctx;
 
