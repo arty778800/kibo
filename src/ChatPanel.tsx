@@ -16,7 +16,7 @@ import type { AbilityIcon } from "./abilities";
 import { DocTray, type DocTrayActions } from "./DocTray";
 import { PermissionCards } from "./PermissionCard";
 import { TaskPermsPill } from "./TaskPerms";
-import type { PermissionAsk } from "./api";
+import type { TimedAsk } from "./PermissionCard";
 import { LONG_ANSWER, type Tray } from "./trayTypes";
 
 
@@ -88,8 +88,10 @@ interface ChatPanelProps {
   trayKey: string;
   trayActions: DocTrayActions;
   /** v0.8.23: Grok's waiting Allow / Deny requests. */
-  permissions: PermissionAsk[];
+  permissions: TimedAsk[];
   onPermission: (key: number, decision: "allow" | "always" | "deny") => void;
+  /** v0.9.5.3: Allow all / Deny all on a collapsed stack of cards. */
+  onPermissionAll?: (decision: "allow" | "deny") => void;
   /** Save a code block as a file, or a long reply as a .md file (both become Output cards). */
   onSaveCode: (lang: string, code: string) => void;
   onSaveReply: (content: string) => void;
@@ -122,6 +124,7 @@ export function ChatPanel({
   trayActions,
   permissions,
   onPermission,
+  onPermissionAll,
   onSaveCode,
   onSaveReply,
 }: ChatPanelProps) {
@@ -284,7 +287,7 @@ export function ChatPanel({
           </button>
         </div>
       )}
-      <PermissionCards asks={permissions} onAnswer={onPermission} />
+      <PermissionCards asks={permissions} onAnswer={onPermission} onAnswerAll={onPermissionAll} />
       <DocTray key={trayKey} tray={tray} actions={trayActions} />
       <Composer
         draft={draft}

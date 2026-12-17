@@ -45,6 +45,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { finishJob, newJob, pushStep, relabel, type Job } from "./job";
 import { toast } from "@/components/liquid-glass/glass-toast";
 import { ChatPanel, type QuickAction, type UiMessage } from "./ChatPanel";
+import { type TimedAsk } from "./PermissionCard";
+import { APPROVAL_TIMEOUT_MS } from "./approvalStack";
 import { ChatPopover } from "./ChatPopover";
 import { LaunchFace, shouldPlayLaunchFace } from "./LaunchFace";
 import { MediaCard } from "./MediaCard";
@@ -548,11 +550,32 @@ export default function App() {
   }
 
   // ---- v0.8.23: Grok's file tools ----
-  const [permAsks, setPermAsks] = useState<PermissionAsk[]>([]);
+  const [permAsks, setPermAsks] = useState<TimedAsk[]>([]);
+
+  // v0.9.5.3: backstop for the 30 s auto-deny. The backend sends tool-permission-done when a card
+  // times out; if that ever goes missing, a card older than 30 s (plus a small grace) is dropped.
+  useEffect(() => {
+    if (permAsks.length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setPermAsks((list) => {
+        const kept = list.filter((ask) => now < ask.askedAt + APPROVAL_TIMEOUT_MS + 1500);
+        return kept.length === list.length ? list : kept;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [permAsks.length]);
 
   function answerAsk(key: number, decision: "allow" | "always" | "deny") {
     setPermAsks((list) => list.filter((ask) => ask.key !== key));
     void answerPermission(key, decision);
+  }
+
+  // v0.9.5.3: "Allow all" / "Deny all" on the collapsed stack answers every waiting card once.
+  function answerAllAsks(decision: "allow" | "deny") {
+    const keys = permAsks.map((ask) => ask.key);
+    setPermAsks([]);
+    for (const key of keys) void answerPermission(key, decision);
   }
 
   /** The files in a tab's Context tray that Grok can read (pictures go as images instead). */
@@ -1569,7 +1592,7 @@ export default function App() {
     track(
       listen<{ key: number; id: number; ask: Omit<PermissionAsk, "key" | "requestId"> }>("tool-permission", (event) => {
         const { key, id, ask } = event.payload;
-        setPermAsks((list) => [...list.filter((other) => other.key !== key), { ...ask, key, requestId: id }]);
+        setPermAsks((list) => [...list.filter((other) => other.key !== key), { ...ask, key, requestId: id, askedAt: Date.now() }]);
       }),
     );
     track(
@@ -1873,6 +1896,7 @@ export default function App() {
               trayActions={trayActions}
               permissions={permAsks}
               onPermission={answerAsk}
+              onPermissionAll={answerAllAsks}
               onSaveCode={(lang, code) => void saveCode(lang, code)}
               onSaveReply={(content) => void saveReply(content)}
               onQuick={(id) => {

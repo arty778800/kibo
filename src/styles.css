@@ -4519,3 +4519,92 @@ html.is-melded .app:not(.is-open):not(.is-menu) button.latch-badge {
   background: rgba(255, 196, 92, 0.14);
   border-color: rgba(255, 196, 92, 0.35);
 }
+
+/* v0.9.5.3: approval cards stay reachable. A long task checklist scrolls inside itself instead of
+   pushing the Allow / Deny cards below the bottom of the Ask Grok window. */
+.panel-body > .tasklist {
+  flex-shrink: 1;
+  min-height: 0;
+  max-height: 35vh;
+  overflow: hidden;
+}
+.panel-body > .tasklist > ol {
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+.panel-body:has(> .perm-stack) > .tasklist {
+  max-height: 26vh;
+}
+.panel-body > .perm-stack {
+  flex-shrink: 0;
+  max-height: 60%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.perm-list-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.perm-card {
+  display: flex;
+  flex-direction: column;
+}
+.perm-args {
+  max-height: 120px;
+  overflow-y: auto;
+  flex-shrink: 1;
+  min-height: 0;
+}
+.perm-buttons {
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  align-items: center;
+}
+.perm-timer {
+  margin-left: auto;
+  font-size: 11.5px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+.perm-timer.is-soon {
+  opacity: 1;
+  color: #ffd27a;
+}
+.perm-collapsed {
+  gap: 4px;
+}
+.perm-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.perm-names {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  opacity: 0.75;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.perm-expand {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9fe8dc;
+}
+.perm-expanded-head {
+  padding: 8px 14px;
+}

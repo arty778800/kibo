@@ -5,6 +5,7 @@
 //! background jobs (PC status, fullscreen fade).
 
 mod actions;
+mod approval;
 mod arrange;
 mod apps;
 mod brain;

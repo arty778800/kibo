@@ -809,12 +809,12 @@ impl Host for AppHost {
             let _guard = AskGuard(key);
             crate::rshift::log(&self.app, &format!("tool: asking to {} {}", ask.action, ask.path));
             let _ = self.app.emit("tool-permission", json!({ "key": key, "id": self.request_id, "ask": ask }));
-            let decision = match tokio::time::timeout(Duration::from_secs(600), rx).await {
-                Ok(Ok(decision)) => decision,
-                _ => Decision::Deny,
-            };
-            let _ = self.app.emit("tool-permission-done", json!({ "key": key }));
-            crate::rshift::log(&self.app, &format!("tool: answer {decision:?}"));
+            // v0.9.5.3: bring Sidekix to the front so the card is above the browser and reachable.
+            crate::approval::raise_for_approval(&self.app);
+            // v0.9.5.3: no answer within 30 seconds counts as Deny.
+            let (decision, timed_out) = crate::approval::wait_or_deny(rx, crate::approval::APPROVAL_TIMEOUT, Decision::Deny).await;
+            let _ = self.app.emit("tool-permission-done", json!({ "key": key, "timedOut": timed_out }));
+            crate::rshift::log(&self.app, &format!("tool: answer {decision:?}{}", if timed_out { " (no answer in 30s)" } else { "" }));
             decision
         })
     }
