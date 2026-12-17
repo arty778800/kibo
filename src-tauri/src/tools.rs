@@ -88,6 +88,10 @@ pub trait Host: Send + Sync {
     fn ask(&self, ask: Ask) -> Pending<'_>;
     fn config_dir(&self) -> PathBuf;
     fn workspace(&self) -> PathBuf;
+    /// v0.9.5.2: the chat request this belongs to (0 when unknown), for playbook / learned-allow memory.
+    fn request_id(&self) -> u32 {
+        0
+    }
     fn log(&self, text: &str);
     /// v0.8.24: record one tool action for Settings > Permissions > Recent activity.
     fn activity(&self, _entry: Activity) {}
@@ -819,6 +823,9 @@ impl Host for AppHost {
     }
     fn workspace(&self) -> PathBuf {
         workspace_dir(&self.app)
+    }
+    fn request_id(&self) -> u32 {
+        self.request_id
     }
     fn log(&self, text: &str) {
         crate::rshift::log(&self.app, text);

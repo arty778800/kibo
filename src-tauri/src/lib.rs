@@ -40,6 +40,8 @@ mod tip;
 mod tools;
 mod perms;
 mod piano_map;
+mod playbook;
+mod learned_allow;
 mod dialogs;
 mod voice;
 mod winctx;
@@ -283,6 +285,11 @@ pub fn run() {
             task_perms::get_task_permission_overrides,
             task_perms::revoke_task_permission_override,
             task_perms::clear_task_permission_overrides,
+            playbook::list_playbooks,
+            playbook::delete_playbook,
+            learned_allow::get_learned_allows,
+            learned_allow::remove_learned_allow_entry,
+            learned_allow::clear_learned_allows_all,
             #[cfg(target_os = "windows")]
             dropfix::drop_log,
             files::save_document,

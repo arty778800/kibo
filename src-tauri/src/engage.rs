@@ -478,11 +478,23 @@ fn look_at(ctx: &ToolCtx<'_>, hwnd: isize, with_text: bool) -> Result<String, St
     }
     // v0.9.7: on a virtual piano page, add a key map read from the page's labels (best effort).
     text.push_str(&crate::piano_map::look_suffix(hwnd, &shot.title, shot.url.as_deref(), frame, shot.width, shot.height));
+    // v0.9.5.2: remember the site and its key map for playbook memory, and add a saved playbook
+    // for this site, if there is one, so Grok can reuse the earlier key map and steps.
+    text.push_str(&crate::playbook::on_look(
+        ctx.host.request_id(),
+        &ctx.workspace,
+        shot.url.as_deref(),
+        &text,
+        (shot.width, shot.height),
+    ));
+    crate::learned_allow::note_progress(ctx.host.request_id());
     // v0.9.7: a dialog in front of the window (permission popup, Sidekix card, ...) is reported, never clicked.
     // Sidekix's own chat being in front while Grok looks is normal, so only other windows count.
     if crate::dialogs::front_window().is_some_and(|f| !f.ours) {
         if let crate::dialogs::Outcome::Pause(msg) = crate::dialogs::check_front_report(hwnd) {
-            text.push_str(&format!(" Note: {msg}"));
+            // v0.9.5.2: a remembered site-permission allow adds a suggestion; it never allows anything.
+            let hint = crate::learned_allow::suggestion_note(Some(&ctx.host.config_dir()), hwnd, ctx.host.request_id());
+            text.push_str(&format!(" Note: {msg}{hint}"));
         }
     }
     if with_text {
@@ -563,6 +575,9 @@ pub async fn act(ctx: &ToolCtx<'_>, args: &Value) -> Result<String, String> {
         text.push_str(&format!(" (Recovered from {retries} focus hiccup(s) by retrying in smaller chunks.)"));
     }
     ctx.host.log(&format!("window_act: {count}/{} steps, {retries} retries{}", actions.len(), if stop.is_some() { ", stopped" } else { "" }));
+    // v0.9.5.2: playbook memory records the steps that ran.
+    crate::playbook::on_act(ctx.host.request_id(), &actions, count, stop.is_some());
+    crate::learned_allow::note_progress(ctx.host.request_id());
     if args.get("look_after").and_then(Value::as_bool).unwrap_or(true) {
         tokio::time::sleep(Duration::from_millis(350)).await;
         if crate::winctx::usable_target(hwnd) {
@@ -710,7 +725,11 @@ async fn run_steps(hwnd: isize, look: Look, actions: &[Action], started: Instant
                         return Err(Stop::hard(i, crate::dialogs::permission_needed(&t)));
                     }
                 }
-                crate::dialogs::Outcome::Pause(msg) => return Err(Stop::hard(i, msg)),
+                crate::dialogs::Outcome::Pause(msg) => {
+                    // v0.9.5.2: suggest a remembered allow for a learned site-permission popup (never auto-allows).
+                    let hint = crate::learned_allow::suggestion_note_current(hwnd);
+                    return Err(Stop::hard(i, format!("{msg}{hint}")));
+                }
                 crate::dialogs::Outcome::Continue => {}
             }
             // Still stopped if something else is in front (or nothing was handled).

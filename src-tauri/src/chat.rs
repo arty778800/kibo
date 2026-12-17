@@ -259,7 +259,11 @@ pub async fn ask_grok(
     let task_id = request_id.to_string();
     if let Some(last) = history.iter().rev().find(|m| m.role == "user") {
         crate::task_perms::on_user_message(&app, &last.text, &task_id);
+        crate::playbook::begin_request(request_id, &last.text);
+    } else {
+        crate::playbook::begin_request(request_id, "");
     }
+    crate::learned_allow::begin_request(&app, request_id);
     let (handle, registration) = futures_util::future::AbortHandle::new_pair();
     RUNNING.lock().expect("chat").insert(request_id, handle);
     let host = crate::tools::AppHost { app: app.clone(), request_id };
@@ -276,6 +280,11 @@ pub async fn ask_grok(
     let result = task.await;
     RUNNING.lock().expect("chat").remove(&request_id);
     crate::task_perms::on_task_end(&app, &task_id);
+    // v0.9.5.2: after a successful request, save a playbook of the window steps that worked and
+    // remember site-permission popups the user answered by hand.
+    let succeeded = matches!(result, Ok(Ok(())));
+    let _ = crate::playbook::end_request(request_id, &crate::tools::workspace_dir(&app), succeeded);
+    crate::learned_allow::end_request(&app, request_id, succeeded);
     result.unwrap_or_else(|_| Err(STOPPED.into()))
 }
 
