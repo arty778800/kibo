@@ -1353,7 +1353,8 @@ mod tests {
         assert_eq!(saved.len(), 1 + LOCAL_SERVERS.len());
         let pw = &saved[0];
         assert!(pw.enabled && pw.id == PLAYWRIGHT_ID && pw.command == "npx");
-        assert!(pw.args.iter().any(|a| a == "msedge") && pw.args.iter().any(|a| a == PLAYWRIGHT_PACKAGE));
+        assert_eq!(pw.args.iter().any(|a| a == "msedge"), !cfg!(target_os = "macos"));
+        assert!(pw.args.iter().any(|a| a == PLAYWRIGHT_PACKAGE));
         let at = pw.args.iter().position(|a| a == "--user-data-dir").unwrap();
         assert!(pw.args[at + 1].ends_with("browser-profile"), "its own profile folder");
         // A second launch adds nothing; removing it keeps it removed.
