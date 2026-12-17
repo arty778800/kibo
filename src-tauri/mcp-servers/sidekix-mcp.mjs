@@ -19,9 +19,20 @@ const TEXT_CAP = 60000;
 function permissions() {
   try { return JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, "permissions.json"), "utf8")); } catch { return {}; }
 }
+// Same default as Sidekix: the Documents folder (which may be redirected, e.g. to OneDrive), then Sidekix.
+function documentsDir() {
+  if (process.platform === "win32") {
+    try {
+      const r = spawnSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "/v", "Personal"], { encoding: "utf8", windowsHide: true });
+      const m = (r.stdout || "").match(/Personal\s+REG_(?:EXPAND_)?SZ\s+(.+)/);
+      if (m) return m[1].trim().replace(/%([^%]+)%/g, (_, k) => process.env[k] ?? _);
+    } catch {}
+  }
+  return path.join(os.homedir(), "Documents");
+}
 function roots() {
   const p = permissions();
-  const ws = typeof p.workspace === "string" && p.workspace.trim() ? p.workspace : path.join(os.homedir(), "Documents", "Sidekix");
+  const ws = typeof p.workspace === "string" && p.workspace.trim() ? p.workspace : path.join(documentsDir(), "Sidekix");
   const list = [ws, ...(Array.isArray(p.allowedFolders) ? p.allowedFolders : [])];
   return list.map((r) => { try { return fs.realpathSync.native(r); } catch { return path.resolve(r); } });
 }
