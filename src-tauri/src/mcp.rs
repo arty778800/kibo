@@ -173,6 +173,7 @@ fn playwright_config(dir: &Path) -> PathBuf {
 
 /// v0.8.30: bring a saved Playwright connector up to date: the config file (no yellow bar) and
 /// the vision capability (mouse wheel). Only touches the built-in connector that still runs npx.
+/// macOS: a connector saved without --browser also gets the macOS browser choice.
 pub fn upgrade_playwright(dir: &Path) {
     let mut servers = load_servers(dir);
     let Some(server) = servers.iter_mut().find(|s| s.id == PLAYWRIGHT_ID) else { return };
@@ -199,6 +200,13 @@ pub fn upgrade_playwright(dir: &Path) {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    if server.command.eq_ignore_ascii_case("npx") && !server.args.iter().any(|a| a == "--browser" || a.starts_with("--browser=")) {
+        let at = server.args.iter().position(|a| a == PLAYWRIGHT_PACKAGE).map(|i| i + 1).unwrap_or(server.args.len());
+        server.args.insert(at, "--browser".into());
+        server.args.insert(at + 1, mac_browser().into());
+        changed = true;
+    }
     if !server.always_tools.iter().any(|t| t == "browser_mouse_wheel") && !server.disabled_tools.iter().any(|t| t == "browser_mouse_wheel") {
         server.always_tools.push("browser_mouse_wheel".into());
         changed = true;
@@ -208,14 +216,48 @@ pub fn upgrade_playwright(dir: &Path) {
     }
 }
 
-/// Playwright MCP arguments. Windows and Linux drive Edge ("msedge"); macOS rarely has Edge, so
-/// there the browser flag is left out and Playwright MCP uses its default (Chrome).
+/// The browser Playwright MCP drives on macOS. It can't drive Safari itself: its Safari-engine
+/// option ("webkit") is a separate Playwright download. So: the installed Google Chrome, else
+/// Microsoft Edge if installed, else Playwright's own Chromium ("chromium"; leaving --browser out
+/// would still mean the Chrome channel, which fails when Chrome isn't installed).
+#[cfg(target_os = "macos")]
+fn mac_browser_for(chrome: bool, edge: bool) -> &'static str {
+    if chrome {
+        "chrome"
+    } else if edge {
+        "msedge"
+    } else {
+        "chromium"
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn mac_browser() -> &'static str {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let installed = |app: &str| {
+        Path::new("/Applications").join(app).is_dir() || home.as_ref().is_some_and(|h| h.join("Applications").join(app).is_dir())
+    };
+    mac_browser_for(installed("Google Chrome.app"), installed("Microsoft Edge.app"))
+}
+
+/// The "--browser" value for this platform.
+fn playwright_browser() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        mac_browser()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "msedge"
+    }
+}
+
+/// Playwright MCP arguments. Windows and Linux drive Edge ("msedge"); macOS drives the installed
+/// Chrome (or Edge, or Playwright's Chromium), see mac_browser_for.
 fn playwright_args(profile: &Path, config: &Path) -> Vec<String> {
     let mut args = vec!["-y".to_string(), PLAYWRIGHT_PACKAGE.to_string()];
-    if !cfg!(target_os = "macos") {
-        args.push("--browser".into());
-        args.push("msedge".into());
-    }
+    args.push("--browser".into());
+    args.push(playwright_browser().into());
     args.extend([
         "--user-data-dir".to_string(),
         profile.display().to_string(),
@@ -285,18 +327,54 @@ fn markitdown_exe() -> PathBuf {
     names.iter().map(|n| dir.join(n)).find(|p| p.is_file()).unwrap_or_else(|| dir.join(names[0]))
 }
 
-/// Folders where Homebrew (Apple Silicon, then Intel) puts node, npx and python3.
+/// Standard folders where installers (Homebrew on Apple Silicon and Intel) put node, npx and
+/// python3. Always added on macOS.
 #[cfg(target_os = "macos")]
-const MAC_EXTRA_PATH: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin"];
+const MAC_EXTRA_PATH: &[&str] = &["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"];
+
+/// Per-user folders that version managers and manual installs use for node, relative to $HOME.
+#[cfg(target_os = "macos")]
+const MAC_HOME_PATH: &[&str] = &[".local/bin", ".volta/bin", ".asdf/shims", ".fnm/current/bin", ".nodenv/shims"];
+
+/// Version order for nvm folder names like "v26.10.0": by the numbers, so v26.10 beats v26.9.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn node_version_key(name: &str) -> Vec<u64> {
+    name.trim_start_matches('v').split('.').map(|part| part.parse::<u64>().unwrap_or(0)).collect()
+}
+
+/// The bin folder of the newest Node that nvm installed under <home>/.nvm/versions/node, if any.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn nvm_newest_bin(home: &Path) -> Option<PathBuf> {
+    let versions = home.join(".nvm").join("versions").join("node");
+    let newest = std::fs::read_dir(&versions)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.join("bin").is_dir())
+        .max_by_key(|path| node_version_key(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))?;
+    Some(newest.join("bin"))
+}
+
+/// The folders to add to PATH on macOS: the standard ones, then the per-user ones that exist.
+#[cfg(target_os = "macos")]
+fn mac_path_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = MAC_EXTRA_PATH.iter().map(PathBuf::from).collect();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|h| !h.as_os_str().is_empty()) {
+        dirs.extend(MAC_HOME_PATH.iter().map(|rel| home.join(rel)).filter(|dir| dir.is_dir()));
+        dirs.extend(nvm_newest_bin(&home));
+    }
+    dirs
+}
 
 /// PATH with any missing entries of extra appended, or None when nothing is missing.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn path_with(current: Option<std::ffi::OsString>, extra: &[&str]) -> Option<std::ffi::OsString> {
+fn path_with<P: AsRef<Path>>(current: Option<std::ffi::OsString>, extra: &[P]) -> Option<std::ffi::OsString> {
     let mut dirs: Vec<PathBuf> = current.as_deref().map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
     let before = dirs.len();
     for dir in extra {
-        if !dirs.iter().any(|d| d == Path::new(dir)) {
-            dirs.push(PathBuf::from(dir));
+        let dir = dir.as_ref();
+        if !dir.as_os_str().is_empty() && !dirs.iter().any(|d| d == dir) {
+            dirs.push(dir.to_path_buf());
         }
     }
     if dirs.len() == before {
@@ -306,11 +384,12 @@ fn path_with(current: Option<std::ffi::OsString>, extra: &[&str]) -> Option<std:
 }
 
 /// macOS: an app opened from Finder or the Dock gets a bare PATH (/usr/bin:/bin:/usr/sbin:/sbin),
-/// so Homebrew's node, npx and python3 would look missing to stdio connectors. Called once at the
-/// very start of run(), before any other thread exists, so changing the environment is safe.
+/// so node, npx and python3 from Homebrew or a per-user install (~/.local/bin, volta, asdf, fnm,
+/// nodenv, nvm) would look missing to stdio connectors. Called once at the very start of run(),
+/// before any other thread exists, so changing the environment is safe.
 #[cfg(target_os = "macos")]
 pub fn augment_gui_path() {
-    if let Some(path) = path_with(std::env::var_os("PATH"), MAC_EXTRA_PATH) {
+    if let Some(path) = path_with(std::env::var_os("PATH"), &mac_path_dirs()) {
         // SAFETY: runs first thing in run(), while the process is still single-threaded.
         unsafe { std::env::set_var("PATH", path) };
     }
@@ -1329,10 +1408,62 @@ mod tests {
     }
 
     #[test]
+    fn nvm_newest_node_is_picked_by_version_numbers() {
+        let dir = temp("nvm");
+        let versions = dir.join(".nvm").join("versions").join("node");
+        for v in ["v9.11.2", "v26.9.0", "v26.10.0", "v20.1.0"] {
+            std::fs::create_dir_all(versions.join(v).join("bin")).unwrap();
+        }
+        // A version folder without bin is ignored.
+        std::fs::create_dir_all(versions.join("v30.0.0")).unwrap();
+        assert_eq!(nvm_newest_bin(&dir), Some(versions.join("v26.10.0").join("bin")));
+        assert_eq!(nvm_newest_bin(&temp("no-nvm")), None);
+        let home = PathBuf::from("/Users/me");
+        let added = path_with(Some(std::env::join_paths(["/usr/bin", "/bin"]).unwrap()), &[home.join(".local/bin")]).unwrap();
+        let dirs: Vec<PathBuf> = std::env::split_paths(&added).collect();
+        assert_eq!(dirs, [PathBuf::from("/usr/bin"), PathBuf::from("/bin"), home.join(".local/bin")]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_browser_prefers_installed_chrome_then_edge() {
+        assert_eq!(mac_browser_for(true, false), "chrome");
+        assert_eq!(mac_browser_for(true, true), "chrome");
+        assert_eq!(mac_browser_for(false, true), "msedge");
+        assert_eq!(mac_browser_for(false, false), "chromium");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_saved_macos_browser_connector_without_a_browser_gets_one() {
+        let dir = temp("mac-browser");
+        let mut old = playwright_preset(&dir);
+        let at = old.args.iter().position(|a| a == "--browser").unwrap();
+        old.args.drain(at..at + 2);
+        save_servers(&dir, &[old]).unwrap();
+        std::fs::write(dir.join(PRESETS_FILE), "[\"playwright\"]").unwrap();
+        seed_presets(&dir);
+        let saved = load_servers(&dir);
+        let args = &saved[0].args;
+        let at = args.iter().position(|a| a == "--browser").expect("browser added");
+        assert_eq!(args[at - 1], PLAYWRIGHT_PACKAGE);
+        assert_eq!(args[at + 1], mac_browser());
+        upgrade_playwright(&dir);
+        assert_eq!(load_servers(&dir)[0].args, *args, "added once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn playwright_uses_edge_except_on_macos() {
         let args = playwright_args(Path::new("profile"), Path::new("cfg.json"));
         assert_eq!(&args[..2], ["-y", PLAYWRIGHT_PACKAGE]);
-        assert_eq!(args.iter().any(|a| a == "msedge"), !cfg!(target_os = "macos"));
+        let at = args.iter().position(|a| a == "--browser").expect("a browser is named");
+        if cfg!(target_os = "macos") {
+            assert!(["chrome", "msedge", "chromium"].contains(&args[at + 1].as_str()), "{}", args[at + 1]);
+        } else {
+            assert_eq!(args[at + 1], "msedge");
+        }
         assert!(args.windows(2).any(|w| w[0] == "--caps" && w[1] == "vision"));
         assert!(args.windows(2).any(|w| w[0] == "--user-data-dir" && w[1] == "profile"));
     }
@@ -1353,7 +1484,8 @@ mod tests {
         assert_eq!(saved.len(), 1 + LOCAL_SERVERS.len());
         let pw = &saved[0];
         assert!(pw.enabled && pw.id == PLAYWRIGHT_ID && pw.command == "npx");
-        assert_eq!(pw.args.iter().any(|a| a == "msedge"), !cfg!(target_os = "macos"));
+        assert!(pw.args.iter().any(|a| a == "--browser"));
+        assert_eq!(pw.args.iter().any(|a| a == "msedge"), !cfg!(target_os = "macos") || playwright_browser() == "msedge");
         assert!(pw.args.iter().any(|a| a == PLAYWRIGHT_PACKAGE));
         let at = pw.args.iter().position(|a| a == "--user-data-dir").unwrap();
         assert!(pw.args[at + 1].ends_with("browser-profile"), "its own profile folder");
