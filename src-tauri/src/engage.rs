@@ -18,6 +18,9 @@
 //!   windows are refused, as is anything with the Windows key. A batch stops as soon as another
 //!   window comes to the front (a download prompt, a dialog, a new window).
 //! - Nothing is downloaded, installed or saved, and the pictures never touch the disk.
+//! - v0.9.5.4: clicks prefer ways that leave the user's mouse alone (see clickpath.rs): Grok uses
+//!   browser_evaluate on browser pages first, then UI Automation Invoke, and the real pointer only
+//!   last. Moving the mouse gives it back to the user at once, and Escape stops a batch immediately.
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -25,6 +28,7 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::clickpath::{Attempt, ClickMethod, Halt, INTERRUPTED, USER_TOOK_MOUSE};
 use crate::tools::{Ask, Decision, ToolCtx};
 
 pub const LOOK: &str = "window_look";
@@ -163,7 +167,10 @@ pub fn act_parameters() -> Value {
 }
 
 pub const LOOK_DESCRIPTION: &str = "Window engagement: take a picture of a window on the user's screen (by default the one they were last using) so you can see it and find what to click or type. Coordinates for window_act are pixels in this picture.";
-pub const ACT_DESCRIPTION: &str = "Window engagement: click, double-click, right-click, drag, move, type, press keys (with an optional hold) and scroll inside the window from the last window_look, as ONE batch of up to 200 steps (Sidekix runs long batches in chunks and retries a focus hiccup by itself). Sends back a new picture of the window. The user is asked once per window before the first batch. Never use it to download, install or save anything.";
+pub const ACT_DESCRIPTION: &str = "Window engagement: click, double-click, right-click, drag, move, type, press keys (with an optional hold) and scroll inside the window from the last window_look, as ONE batch of up to 200 steps (Sidekix runs long batches in chunks and retries a focus hiccup by itself). Sends back a new picture of the window. The user is asked once per window before the first batch. Never use it to download, install or save anything. \
+    Clicks here may move the user's real mouse pointer, so for a page open in the Playwright browser (Edge or Chrome, e.g. a piano page) first click the element with browser_evaluate, \
+    and prefer key presses where the page maps keys; use window_act clicks only when that isn't available or failed. Sidekix tries UI Automation Invoke before moving the pointer, \
+    gives the mouse back as soon as the user moves it, and the user can press Escape to stop a batch at once; if the result says it was interrupted or the user took the mouse, stop and don't retry unless asked.";
 
 /// The skill itself: how and when Grok should drive a window. Added to the instructions when
 /// the window tools are on.
@@ -179,6 +186,16 @@ pub const SKILL_NOTE: &str = "\nWindow engagement skill (window_look and window_
     faster and more exact than clicking; click into the page first so it has keyboard focus. \
     4) window_act sends back a new picture. Check that it worked and only repeat what needs fixing; one to three rounds is usually enough. \
     Prefer this over many separate playwright browser_click calls for playing or interacting with a page. \
+    Leave the user's mouse alone (v0.9.5.4): window_act clicks can move the user's real pointer, so use this order. \
+    a) If the page is open in the Playwright browser (msedge.exe or chrome, such as epiano.org), click with ONE browser_evaluate that \
+    dispatches the events on the element, by selector or by CSS-pixel point, for example: \
+    const el = document.elementFromPoint(x, y); for (const t of ['pointerdown','mousedown','pointerup','mouseup','click']) \
+    el.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, { bubbles: true, clientX: x, clientY: y })); \
+    (for a tune, play the whole sequence with timeouts inside that one browser_evaluate). This never touches the user's pointer. \
+    b) Otherwise prefer window_act key presses where the page maps computer keys (the keyboard leaves the mouse alone). \
+    c) Use window_act clicks only when DOM evaluation isn't available or failed; Sidekix then tries UI Automation Invoke and moves the \
+    real pointer only as a last resort. If the user moves the mouse or presses Escape, the batch stops at once: say so briefly and \
+    don't retry unless they ask. \
     Sidekix asks the user once per window before the first window_act; if they deny, stop and say so briefly. \
     Rules: never download, install or save anything (no download buttons, installers, Save or Save As, 'Keep' on a download, \
     extensions or add-ons); never sign in, buy, post, send a message or submit a form unless the user explicitly asked for exactly \
@@ -565,11 +582,17 @@ pub async fn act(ctx: &ToolCtx<'_>, args: &Value) -> Result<String, String> {
             }
         }
     }
-    ctx.host.step(&format!("Using {}", title.chars().take(40).collect::<String>()));
+    ctx.host.step(&format!("Using {} (Esc to stop)", title.chars().take(40).collect::<String>()));
+    crate::clickpath::reset();
     let Driven { done: count, stop, retries } = run_batch(hwnd, &look, &actions).await;
-    let mut text = match &stop {
+    let total = actions.len();
+    // v0.9.5.4: the user pressed Escape or took the mouse: say so plainly so Grok stops.
+    let by_user = matches!(stop.as_deref(), Some(INTERRUPTED) | Some(USER_TOOK_MOUSE));
+    let mut text = match stop.as_deref() {
         None => format!("Did all {count} steps in \"{title}\"."),
-        Some(why) => format!("Did {count} of {} steps in \"{title}\", then stopped: {why}", actions.len()),
+        Some(INTERRUPTED) => crate::clickpath::interrupted_message(count, total),
+        Some(USER_TOOK_MOUSE) => crate::clickpath::took_mouse_message(count, total),
+        Some(why) => format!("Did {count} of {total} steps in \"{title}\", then stopped: {why}"),
     };
     if retries > 0 {
         text.push_str(&format!(" (Recovered from {retries} focus hiccup(s) by retrying in smaller chunks.)"));
@@ -590,7 +613,7 @@ pub async fn act(ctx: &ToolCtx<'_>, args: &Value) -> Result<String, String> {
             }
         }
     }
-    if count == 0 {
+    if count == 0 && !by_user {
         if let Some(why) = stop {
             return Err(format!("{why} {text}"));
         }
@@ -673,7 +696,13 @@ async fn run_batch(hwnd: isize, look: &Look, actions: &[Action]) -> Driven {
     )
     .await;
     input::release_all();
-    input::set_cursor(home.0, home.1);
+    crate::clickpath::release_pointer();
+    // v0.9.5.4: put the pointer back only if Sidekix moved it and the user hasn't touched it since.
+    if let Some(at) = crate::clickpath::pointer_at() {
+        if !crate::clickpath::user_moved(Some(at), input::cursor()) {
+            input::set_cursor(home.0, home.1);
+        }
+    }
     driven
 }
 
@@ -707,45 +736,70 @@ async fn run_steps(hwnd: isize, look: Look, actions: &[Action], started: Instant
         }
     }
     let focused = input::focus(hwnd);
-    for (i, action) in actions.iter().enumerate() {
-        if started.elapsed() > MAX_BATCH {
-            return Err(Stop::hard(i, format!("the batch ran longer than {}s; send the rest in another call.", MAX_BATCH.as_secs())));
-        }
-        // Another window came to the front (a download prompt, a dialog, a new window): stop.
-        let front = input::front();
-        if front != 0 && front != hwnd && !input::is_ours(front) && (i > 0 || focused || !first) {
-            // v0.9.7: say plainly when it is a permission dialog the user has to answer.
-            match crate::dialogs::check_front(hwnd) {
-                crate::dialogs::Outcome::Handled => {
-                    // The dialog was answered; if it is gone, carry on with this same step.
-                    tokio::time::sleep(Duration::from_millis(300)).await;
-                    let again = input::front();
-                    if again != 0 && again != hwnd && !input::is_ours(again) {
-                        let (t, _) = crate::winctx::describe(again);
-                        return Err(Stop::hard(i, crate::dialogs::permission_needed(&t)));
-                    }
-                }
-                crate::dialogs::Outcome::Pause(msg) => {
-                    // v0.9.5.2: suggest a remembered allow for a learned site-permission popup (never auto-allows).
-                    let hint = crate::learned_allow::suggestion_note_current(hwnd);
-                    return Err(Stop::hard(i, format!("{msg}{hint}")));
-                }
-                crate::dialogs::Outcome::Continue => {}
-            }
-            // Still stopped if something else is in front (or nothing was handled).
-            let front_now = input::front();
-            if front_now != 0 && front_now != hwnd && !input::is_ours(front_now) {
-            let (t, p) = crate::winctx::describe(front_now);
-            return Err(Stop::hard(i, format!("another window came to the front: \"{t}\" ({p}). Don't interact with it unless the user asks.")));
-            }
-        }
-        if matches!(action, Action::Type { .. } | Action::Key { .. }) && input::front() != hwnd && !input::focus(hwnd) {
-            return Err(Stop { done: i, why: "the window would not take keyboard focus; click inside it first.".into(), recoverable: true });
-        }
-        step(hwnd, &look, action).await.map_err(|why| Stop::hard(i, why))?;
-        tokio::time::sleep(Duration::from_millis(GAP_MS)).await;
+    // v0.9.5.4: Escape is checked before every step (and every 25 ms in waits and holds).
+    let out = crate::clickpath::run_sequence(
+        actions.len(),
+        move |i| {
+            let action = &actions[i];
+            async move { checked_step(hwnd, look, action, i, started, first, focused).await }
+        },
+        crate::clickpath::interrupted,
+        || {
+            input::release_all();
+            crate::clickpath::release_pointer();
+        },
+    )
+    .await;
+    match out {
+        Ok(n) => Ok(n),
+        Err((i, Halt::Interrupted)) => Err(Stop::hard(i, INTERRUPTED)),
+        Err((_, Halt::Other(stop))) => Err(stop),
     }
-    Ok(actions.len())
+}
+
+/// One step with its checks: time cap, nothing else in front, focus for keys.
+async fn checked_step(hwnd: isize, look: Look, action: &Action, i: usize, started: Instant, first: bool, focused: bool) -> Result<(), Halt<Stop>> {
+    if started.elapsed() > MAX_BATCH {
+        return Err(Halt::Other(Stop::hard(i, format!("the batch ran longer than {}s; send the rest in another call.", MAX_BATCH.as_secs()))));
+    }
+    // Another window came to the front (a download prompt, a dialog, a new window): stop.
+    let front = input::front();
+    if front != 0 && front != hwnd && !input::is_ours(front) && (i > 0 || focused || !first) {
+        // v0.9.7: say plainly when it is a permission dialog the user has to answer.
+        match crate::dialogs::check_front(hwnd) {
+            crate::dialogs::Outcome::Handled => {
+                // The dialog was answered; if it is gone, carry on with this same step.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let again = input::front();
+                if again != 0 && again != hwnd && !input::is_ours(again) {
+                    let (t, _) = crate::winctx::describe(again);
+                    return Err(Halt::Other(Stop::hard(i, crate::dialogs::permission_needed(&t))));
+                }
+            }
+            crate::dialogs::Outcome::Pause(msg) => {
+                // v0.9.5.2: suggest a remembered allow for a learned site-permission popup (never auto-allows).
+                let hint = crate::learned_allow::suggestion_note_current(hwnd);
+                return Err(Halt::Other(Stop::hard(i, format!("{msg}{hint}"))));
+            }
+            crate::dialogs::Outcome::Continue => {}
+        }
+        // Still stopped if something else is in front (or nothing was handled).
+        let front_now = input::front();
+        if front_now != 0 && front_now != hwnd && !input::is_ours(front_now) {
+            let (t, p) = crate::winctx::describe(front_now);
+            return Err(Halt::Other(Stop::hard(i, format!("another window came to the front: \"{t}\" ({p}). Don't interact with it unless the user asks."))));
+        }
+    }
+    if matches!(action, Action::Type { .. } | Action::Key { .. }) && input::front() != hwnd && !input::focus(hwnd) {
+        return Err(Halt::Other(Stop { done: i, why: "the window would not take keyboard focus; click inside it first.".into(), recoverable: true }));
+    }
+    step(hwnd, &look, action).await.map_err(|h| match h {
+        Halt::Interrupted => Halt::Interrupted,
+        Halt::Other(why) => Halt::Other(Stop::hard(i, why)),
+    })?;
+    // This step is done; an Escape during the gap is caught before the next step.
+    let _ = crate::clickpath::pause(GAP_MS).await;
+    Ok(())
 }
 
 /// A point that must land on the target window itself.
@@ -765,53 +819,77 @@ fn on_target(hwnd: isize, look: &Look, x: f64, y: f64) -> Result<(i32, i32), Str
     Ok((px, py))
 }
 
-async fn step(hwnd: isize, look: &Look, action: &Action) -> Result<(), String> {
+async fn step(hwnd: isize, look: &Look, action: &Action) -> Result<(), Halt<String>> {
+    use crate::clickpath::{interrupted, pause};
     let sleep = |ms: u64| tokio::time::sleep(Duration::from_millis(ms));
+    let target = |x: f64, y: f64| on_target(hwnd, look, x, y).map_err(Halt::Other);
     match action {
         Action::Click { x, y, button, count, hold_ms } => {
-            let (px, py) = on_target(hwnd, look, *x, *y)?;
-            input::set_cursor(px, py);
-            sleep(15).await;
-            for n in 0..*count {
-                input::button(*button, true);
-                if *hold_ms > 0 {
-                    sleep(*hold_ms).await;
+            let (px, py) = target(*x, *y)?;
+            let (button, count, hold_ms, frame) = (*button, *count, *hold_ms, look.frame);
+            // Only a plain left click maps onto Invoke; holds, double and right clicks need the pointer.
+            let simple = button == Button::Left && count == 1 && hold_ms == 0;
+            let plan = crate::clickpath::click_with_fallback(|method| async move {
+                match method {
+                    // Grok does this tier itself with browser_evaluate before calling window_act.
+                    ClickMethod::BrowserEvaluate => Attempt::Unavailable,
+                    ClickMethod::UiaInvoke if simple && crate::clickpath::uia_worth_trying() => {
+                        let a = crate::clickpath::uia_invoke_at(px, py, frame);
+                        crate::clickpath::note_uia(&a);
+                        a
+                    }
+                    ClickMethod::UiaInvoke => Attempt::Unavailable,
+                    ClickMethod::PhysicalMouse => physical_click(px, py, button, count, hold_ms).await,
                 }
-                input::button(*button, false);
-                if n + 1 < *count {
-                    sleep(60).await;
-                }
+            })
+            .await;
+            if plan.used.is_none() {
+                let why = plan.failure().unwrap_or_else(|| "no click method worked here.".into());
+                return Err(if why == INTERRUPTED { Halt::Interrupted } else { Halt::Other(why) });
             }
         }
         Action::Drag { x, y, to_x, to_y } => {
-            let (px, py) = on_target(hwnd, look, *x, *y)?;
-            let (tx, ty) = to_screen(look, *to_x, *to_y)?;
-            input::set_cursor(px, py);
+            let (px, py) = target(*x, *y)?;
+            let (tx, ty) = to_screen(look, *to_x, *to_y).map_err(Halt::Other)?;
+            take_pointer(px, py)?;
             sleep(20).await;
             input::button(Button::Left, true);
             let steps = 16;
             for s in 1..=steps {
-                let f = s as f64 / steps as f64;
-                input::set_cursor(px + ((tx - px) as f64 * f).round() as i32, py + ((ty - py) as f64 * f).round() as i32);
+                if interrupted() {
+                    input::button(Button::Left, false);
+                    crate::clickpath::release_pointer();
+                    return Err(Halt::Interrupted);
+                }
+                let at = (px + ((tx - px) as f64 * s as f64 / steps as f64).round() as i32, py + ((ty - py) as f64 * s as f64 / steps as f64).round() as i32);
+                input::set_cursor(at.0, at.1);
+                crate::clickpath::note_pointer(at);
                 sleep(12).await;
             }
             input::button(Button::Left, false);
+            crate::clickpath::release_pointer();
         }
         Action::Move { x, y } => {
-            let (px, py) = on_target(hwnd, look, *x, *y)?;
-            input::set_cursor(px, py);
+            let (px, py) = target(*x, *y)?;
+            take_pointer(px, py)?;
         }
         Action::Scroll { x, y, amount } => {
-            let (px, py) = on_target(hwnd, look, *x, *y)?;
-            input::set_cursor(px, py);
+            let (px, py) = target(*x, *y)?;
+            take_pointer(px, py)?;
             sleep(15).await;
             for _ in 0..amount.unsigned_abs() {
+                if interrupted() {
+                    return Err(Halt::Interrupted);
+                }
                 input::wheel(if *amount > 0 { -120 } else { 120 });
                 sleep(20).await;
             }
         }
         Action::Type { text } => {
             for ch in text.chars() {
+                if interrupted() {
+                    return Err(Halt::Interrupted);
+                }
                 input::unicode(ch);
                 sleep(6).await;
             }
@@ -823,20 +901,76 @@ async fn step(hwnd: isize, look: &Look, action: &Action) -> Result<(), String> {
                 }
                 input::key(combo.key, true);
                 if *hold_ms > 0 {
-                    sleep(*hold_ms).await;
+                    // Holding Escape itself must not read as the user's interrupt.
+                    let held = if combo.key == 0x1B {
+                        sleep(*hold_ms).await;
+                        Ok(())
+                    } else {
+                        pause(*hold_ms).await
+                    };
+                    if held.is_err() {
+                        input::key(combo.key, false);
+                        for m in combo.mods.iter().rev() {
+                            input::key(*m, false);
+                        }
+                        return Err(Halt::Interrupted);
+                    }
                 }
                 input::key(combo.key, false);
                 for m in combo.mods.iter().rev() {
                     input::key(*m, false);
                 }
                 if n + 1 < *repeat {
-                    sleep(30).await;
+                    pause(30).await.map_err(|_| Halt::Interrupted)?;
                 }
             }
         }
-        Action::Wait { ms } => sleep(*ms).await,
+        Action::Wait { ms } => pause(*ms).await.map_err(|_| Halt::Interrupted)?,
     }
     Ok(())
+}
+
+/// Physical tier: move the pointer only if the user hasn't taken it since Sidekix last moved it.
+fn take_pointer(px: i32, py: i32) -> Result<(), Halt<String>> {
+    if crate::clickpath::user_moved(crate::clickpath::pointer_at(), input::cursor()) {
+        crate::clickpath::release_pointer();
+        return Err(Halt::Other(USER_TOOK_MOUSE.into()));
+    }
+    input::set_cursor(px, py);
+    crate::clickpath::note_pointer((px, py));
+    Ok(())
+}
+
+/// PhysicalMouse tier: the last resort. Never BlockInput or ClipCursor; Escape during a hold lets
+/// go of the button at once, and capture is released after every click.
+async fn physical_click(px: i32, py: i32, button: Button, count: u8, hold_ms: u64) -> Attempt {
+    use crate::clickpath::{interrupted, pause, release_pointer};
+    if let Err(h) = take_pointer(px, py) {
+        return Attempt::Failed(match h {
+            Halt::Interrupted => INTERRUPTED.into(),
+            Halt::Other(why) => why,
+        });
+    }
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    for n in 0..count {
+        if interrupted() {
+            release_pointer();
+            return Attempt::Failed(INTERRUPTED.into());
+        }
+        input::button(button, true);
+        if hold_ms > 0 && pause(hold_ms).await.is_err() {
+            input::button(button, false);
+            release_pointer();
+            return Attempt::Failed(INTERRUPTED.into());
+        }
+        input::button(button, false);
+        if n + 1 < count && pause(60).await.is_err() {
+            release_pointer();
+            return Attempt::Failed(INTERRUPTED.into());
+        }
+    }
+    release_pointer();
+    Attempt::Done
 }
 
 /// Does this window belong to Sidekix's own process?

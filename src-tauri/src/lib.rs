@@ -13,6 +13,7 @@ mod chat;
 mod diag;
 mod connectors;
 mod circle;
+mod clickpath;
 #[cfg(target_os = "windows")]
 mod dropfix;
 mod engage;
