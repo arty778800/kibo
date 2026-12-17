@@ -481,7 +481,7 @@ fn look_at(ctx: &ToolCtx<'_>, hwnd: isize, with_text: bool) -> Result<String, St
     // v0.9.7: a dialog in front of the window (permission popup, Sidekix card, ...) is reported, never clicked.
     // Sidekix's own chat being in front while Grok looks is normal, so only other windows count.
     if crate::dialogs::front_window().is_some_and(|f| !f.ours) {
-        if let crate::dialogs::Outcome::Pause(msg) = crate::dialogs::check_front(hwnd) {
+        if let crate::dialogs::Outcome::Pause(msg) = crate::dialogs::check_front_report(hwnd) {
             text.push_str(&format!(" Note: {msg}"));
         }
     }

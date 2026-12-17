@@ -142,6 +142,7 @@ pub fn run() {
             rshift::start(app.handle().clone());
             circle::init(app.handle().clone());
             help::init(app.handle().clone());
+            perms::init(app.handle().clone());
             winctx::start_watch();
             #[cfg(target_os = "windows")]
             dropfix::start(app.handle().clone());

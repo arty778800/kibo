@@ -6,16 +6,19 @@
 //!   Security, sign-in / password / credential prompts, installers, save / download dialogs and
 //!   anything else window engagement treats as off limits are NeedsUser. They are never clicked.
 //! - A browser site-permission popup ("www.epiano.org wants to ...", "Allow notifications?") is a
-//!   SitePermission. By default it is also left for the user (see AUTO_ALLOW_SITE_PERMISSIONS).
+//!   SitePermission. By default it is also left for the user (see the Auto-allow browser site permissions setting).
 //! - Anything else in front is Unrecognized and pauses the call.
 //! Every pause returns "Permission needed: <dialog title> - please respond in that dialog and
 //! retry" so the call ends cleanly instead of stalling.
 
-/// Let Sidekix press Allow on a browser site-permission popup by itself. Off by default: granting
-/// a site a permission (MIDI, camera, microphone, notifications, ...) is the user's decision, so
-/// the popup is surfaced as "permission needed" and the user answers it. Flip only with the
-/// user's agreement.
-pub const AUTO_ALLOW_SITE_PERMISSIONS: bool = false;
+/// Whether Sidekix may press Allow on a browser site-permission popup by itself comes from
+/// Settings > Permissions > "Auto-allow browser site permissions" (`permissions.json`,
+/// `autoAllowSitePermissions`). Off by default: granting a site a permission (MIDI, camera,
+/// microphone, notifications, ...) is the user's decision, so the popup is surfaced as
+/// "permission needed" and the user answers it.
+fn auto_allow_site_permissions() -> bool {
+    crate::perms::auto_allow_site_permissions()
+}
 
 /// What the window in front is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,7 +142,7 @@ pub enum Outcome {
 }
 
 /// A point a vision pass could supply for the affirmative button (screen pixels). Hook for later;
-/// not used while AUTO_ALLOW_SITE_PERMISSIONS is off.
+/// not used while auto-allow is off.
 #[derive(Clone, Copy, Debug, Default)]
 #[allow(dead_code)]
 pub struct VisionFallback {
@@ -199,11 +202,30 @@ pub fn check_front(target: isize) -> Outcome {
         return Outcome::Continue;
     }
     let raw = front.hwnd;
-    resolve(kind, &front.title, AUTO_ALLOW_SITE_PERMISSIONS, || press_affirmative(raw))
+    decide(kind, &front.title, auto_allow_site_permissions(), true, || press_affirmative(raw))
+}
+
+/// Like check_front, but never presses anything: for window_look, which only reports.
+pub fn check_front_report(target: isize) -> Outcome {
+    let Some(front) = front_window() else { return Outcome::Continue };
+    let kind = classify(target, &front);
+    if kind == DialogKind::Target {
+        return Outcome::Continue;
+    }
+    decide(kind, &front.title, false, false, || false)
+}
+
+/// Apply the setting to a classified window. Only a browser SitePermission popup, only while
+/// auto-allow is on, and only when pressing is allowed (window_act, not window_look) reaches
+/// press. NeedsUser (Sidekix's own cards, UAC, Windows Security, sign-in / password, installers,
+/// save / download dialogs, off-limits windows) and Unrecognized windows always pause.
+pub fn decide(kind: DialogKind, title: &str, auto_allow: bool, may_press: bool, press: impl FnOnce() -> bool) -> Outcome {
+    let click = auto_allow && may_press && kind == DialogKind::SitePermission;
+    resolve(kind, title, click, press)
 }
 
 /// Press the single affirmative button of a dialog through UI Automation (Invoke). Bounded by a
-/// deadline. Only reached when AUTO_ALLOW_SITE_PERMISSIONS is on.
+/// deadline. Only reached for a SitePermission popup when auto-allow is on.
 pub fn press_affirmative(dialog: isize) -> bool {
     #[cfg(windows)]
     {
@@ -320,8 +342,9 @@ mod tests {
 
     #[test]
     fn pauses_with_permission_needed_by_default() {
-        assert!(!AUTO_ALLOW_SITE_PERMISSIONS);
-        let out = resolve(DialogKind::SitePermission, "www.epiano.org wants to", AUTO_ALLOW_SITE_PERMISSIONS, || {
+        let default_setting = crate::perms::Permissions::default().auto_allow_site_permissions;
+        assert!(!default_setting);
+        let out = decide(DialogKind::SitePermission, "www.epiano.org wants to", default_setting, true, || {
             panic!("must not press while auto-allow is off")
         });
         assert_eq!(
@@ -333,5 +356,53 @@ mod tests {
         assert_eq!(resolve(DialogKind::SitePermission, "t", true, || true), Outcome::Handled);
         assert!(matches!(resolve(DialogKind::SitePermission, "t", true, || false), Outcome::Pause(_)));
         assert!(permission_needed("").contains("another window"));
+    }
+
+    #[test]
+    fn site_permission_honors_the_auto_allow_setting() {
+        let site = classify(1, &win(2, "www.epiano.org wants to", "msedge.exe", false));
+        assert_eq!(site, DialogKind::SitePermission);
+        // Off: pause and ask the user, without pressing.
+        let out = decide(site, "www.epiano.org wants to", false, true, || panic!("must not press while off"));
+        assert_eq!(
+            out,
+            Outcome::Pause("Permission needed: \"www.epiano.org wants to\" - please respond in that dialog and retry.".into())
+        );
+        // On: the bounded affirmative click runs.
+        let pressed = std::cell::Cell::new(false);
+        assert_eq!(decide(site, "www.epiano.org wants to", true, true, || { pressed.set(true); true }), Outcome::Handled);
+        assert!(pressed.get());
+        // On, but the button couldn't be pressed: pause.
+        assert!(matches!(decide(site, "www.epiano.org wants to", true, true, || false), Outcome::Pause(_)));
+        // window_look only reports, even when on.
+        assert!(matches!(decide(site, "www.epiano.org wants to", true, false, || panic!("look must not press")), Outcome::Pause(_)));
+    }
+
+    #[test]
+    fn needs_user_dialogs_stay_blocked_when_auto_allow_is_on() {
+        let cases = [
+            win(2, "Allow Grok to use Virtual Piano?", "sidekix.exe", true),
+            win(2, "Sidekix", "sidekix.exe", false),
+            win(2, "User Account Control", "consent.exe", false),
+            win(2, "Windows Security", "credentialuibroker.exe", false),
+            win(2, "Windows Security", "msedge.exe", false),
+            win(2, "Enter your password", "msedge.exe", false),
+            win(2, "Sign in", "chrome.exe", false),
+            win(2, "example.com wants to install an app", "msedge.exe", false),
+            win(2, "Setup", "installer.exe", false),
+            win(2, "Save As", "notepad.exe", false),
+            win(2, "Downloads", "msedge.exe", false),
+            win(2, "Registry Editor", "regedit.exe", false),
+        ];
+        for front in cases {
+            let kind = classify(1, &front);
+            assert_eq!(kind, DialogKind::NeedsUser, "{}", front.title);
+            for may_press in [true, false] {
+                let out = decide(kind, &front.title, true, may_press, || panic!("must never press {}", front.title));
+                assert_eq!(out, Outcome::Pause(permission_needed(&front.title)), "{}", front.title);
+            }
+        }
+        let other = classify(1, &win(2, "Calculator", "calculatorapp.exe", false));
+        assert!(matches!(decide(other, "Calculator", true, true, || panic!("unrecognized")), Outcome::Pause(_)));
     }
 }

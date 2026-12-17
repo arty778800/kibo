@@ -237,27 +237,116 @@ pub fn playwright_preset(dir: &Path) -> Server {
     }
 }
 
+// ---------------------------------------------------------------- built-in local servers (v0.9.7)
+
+/// Zero-dependency Node script (standard library only) that serves the five built-in local
+/// connectors. Written to `<config dir>/mcp-servers/sidekix-mcp.mjs` at startup.
+const LOCAL_SCRIPT: &str = include_str!("../mcp-servers/sidekix-mcp.mjs");
+const LOCAL_SCRIPT_DIR: &str = "mcp-servers";
+const LOCAL_SCRIPT_FILE: &str = "sidekix-mcp.mjs";
+
+/// (id, name, mode, always-allowed tools)
+const LOCAL_SERVERS: &[(&str, &str, &str, &[&str])] = &[
+    ("markitdown", "MarkItDown document converter", "markitdown", &["convert_to_markdown"]),
+    ("shell", "Gated Windows shell (read-only)", "shell", &[]),
+    ("search", "Web search", "search", &[]),
+    ("files", "Filesystem (workspace and allowed folders)", "files", &[]),
+    ("sheets", "Spreadsheet tools (Excel/CSV)", "sheets", &[]),
+];
+
+fn write_local_script(dir: &Path) -> PathBuf {
+    let folder = dir.join(LOCAL_SCRIPT_DIR);
+    let _ = std::fs::create_dir_all(&folder);
+    let path = folder.join(LOCAL_SCRIPT_FILE);
+    if std::fs::read_to_string(&path).map(|t| t != LOCAL_SCRIPT).unwrap_or(true) {
+        let _ = std::fs::write(&path, LOCAL_SCRIPT);
+    }
+    path
+}
+
+/// The bundled MarkItDown converter next to sidekix.exe.
+fn markitdown_exe() -> PathBuf {
+    let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
+    let names = ["markitdown.exe", "markitdown-x86_64-pc-windows-msvc.exe", "markitdown"];
+    names.iter().map(|n| dir.join(n)).find(|p| p.is_file()).unwrap_or_else(|| dir.join(names[0]))
+}
+
+/// Is Node.js installed? Checked on PATH only; nothing is downloaded.
+fn node_available() -> bool {
+    let Some(paths) = std::env::var_os("PATH") else { return false };
+    let names: &[&str] = if cfg!(windows) { &["node.exe", "node.cmd"] } else { &["node"] };
+    std::env::split_paths(&paths).any(|d| names.iter().any(|n| d.join(n).is_file()))
+}
+
+/// A built-in local connector: `node <script> <mode> <config dir> [markitdown exe]`. Enabled only
+/// when Node is installed, so a missing runtime never leaves a failing connector switched on.
+pub fn local_preset(dir: &Path, id: &str) -> Option<Server> {
+    let (_, name, mode, always) = LOCAL_SERVERS.iter().find(|(sid, ..)| *sid == id)?;
+    let mut args = vec![write_local_script(dir).display().to_string(), mode.to_string(), dir.display().to_string()];
+    if *mode == "markitdown" {
+        args.push(markitdown_exe().display().to_string());
+    }
+    Some(Server {
+        id: id.to_string(),
+        name: name.to_string(),
+        enabled: node_available(),
+        transport: Transport::Stdio,
+        command: "node".into(),
+        args,
+        approval: Approval::Ask,
+        always_tools: always.iter().map(|t| t.to_string()).collect(),
+        disabled_tools: Vec::new(),
+        ..Server::default()
+    })
+}
+
+/// Add each built-in local connector once (tracked in mcp_presets.json). One the user removes
+/// later is not put back.
+fn seed_local(dir: &Path, done: &mut Vec<String>) -> Vec<Server> {
+    let mut servers = load_servers(dir);
+    let mut added = Vec::new();
+    let mut changed = false;
+    for (id, ..) in LOCAL_SERVERS {
+        if done.iter().any(|d| d == id) {
+            continue;
+        }
+        if !servers.iter().any(|s| s.id == *id) {
+            if let Some(preset) = local_preset(dir, id) {
+                servers.push(preset.clone());
+                added.push(preset);
+                changed = true;
+            }
+        }
+        done.push(id.to_string());
+    }
+    if changed && save_servers(dir, &servers).is_err() {
+        return Vec::new();
+    }
+    added
+}
+
 /// Add the built-in connectors once. A preset the user later removes is not put back (the Connectors
 /// tab has an "Add the browser" button for that). Returns the servers to start.
 pub fn seed_presets(dir: &Path) -> Vec<Server> {
     let done: Vec<String> = std::fs::read_to_string(dir.join(PRESETS_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut done = done;
+    let mut added = Vec::new();
     if done.iter().any(|id| id == PLAYWRIGHT_ID) {
         upgrade_playwright(dir);
-        return Vec::new();
-    }
-    let mut servers = load_servers(dir);
-    let mut added = Vec::new();
-    if !servers.iter().any(|s| s.id == PLAYWRIGHT_ID) {
-        let _ = playwright_config(dir);
-        let preset = playwright_preset(dir);
-        servers.push(preset.clone());
-        if save_servers(dir, &servers).is_err() {
-            return Vec::new();
+    } else {
+        let mut servers = load_servers(dir);
+        if !servers.iter().any(|s| s.id == PLAYWRIGHT_ID) {
+            let _ = playwright_config(dir);
+            let preset = playwright_preset(dir);
+            servers.push(preset.clone());
+            if save_servers(dir, &servers).is_err() {
+                return Vec::new();
+            }
+            added.push(preset);
         }
-        added.push(preset);
+        done.push(PLAYWRIGHT_ID.to_string());
     }
-    let mut done = done;
-    done.push(PLAYWRIGHT_ID.to_string());
+    added.extend(seed_local(dir, &mut done));
     let _ = std::fs::write(dir.join(PRESETS_FILE), serde_json::to_string(&done).unwrap_or_default());
     added
 }
@@ -1191,9 +1280,9 @@ mod tests {
     fn the_browser_preset_is_added_once_and_stays_removed() {
         let dir = temp("preset");
         let added = seed_presets(&dir);
-        assert_eq!(added.len(), 1);
+        assert_eq!(added.len(), 1 + LOCAL_SERVERS.len());
         let saved = load_servers(&dir);
-        assert_eq!(saved.len(), 1);
+        assert_eq!(saved.len(), 1 + LOCAL_SERVERS.len());
         let pw = &saved[0];
         assert!(pw.enabled && pw.id == PLAYWRIGHT_ID && pw.command == "npx");
         assert!(pw.args.iter().any(|a| a == "msedge") && pw.args.iter().any(|a| a == PLAYWRIGHT_PACKAGE));
@@ -1421,5 +1510,35 @@ mod tests {
         big[16..20].copy_from_slice(&640u32.to_be_bytes());
         big[20..24].copy_from_slice(&480u32.to_be_bytes());
         assert_eq!(image_size(&big), Some((640, 480)));
+    }
+
+    #[test]
+    fn local_connectors_are_added_once_next_to_an_existing_browser_connector() {
+        let dir = temp("local");
+        // An install that already has the browser connector seeded.
+        save_servers(&dir, &[playwright_preset(&dir)]).unwrap();
+        std::fs::write(dir.join(PRESETS_FILE), "[\"playwright\"]").unwrap();
+        let added = seed_presets(&dir);
+        assert_eq!(added.len(), LOCAL_SERVERS.len());
+        let saved = load_servers(&dir);
+        assert_eq!(saved.len(), 1 + LOCAL_SERVERS.len());
+        assert_eq!(saved[0].id, PLAYWRIGHT_ID);
+        assert!(dir.join(LOCAL_SCRIPT_DIR).join(LOCAL_SCRIPT_FILE).is_file());
+        for s in &saved[1..] {
+            assert_eq!(s.command, "node", "{}", s.id);
+            assert!(!s.args.iter().any(|a| a == "-y" || a.starts_with("http")), "{}: never fetches a package", s.id);
+            assert_eq!(s.approval, Approval::Ask, "{}", s.id);
+            assert_eq!(s.enabled, node_available(), "{}", s.id);
+        }
+        let md = saved.iter().find(|s| s.id == "markitdown").unwrap();
+        assert_eq!(md.always_tools, vec!["convert_to_markdown".to_string()]);
+        assert!(md.args.last().unwrap().contains("markitdown"));
+        // Second launch adds nothing; a removed one stays removed.
+        assert!(seed_presets(&dir).is_empty());
+        let kept: Vec<Server> = load_servers(&dir).into_iter().filter(|s| s.id != "shell").collect();
+        save_servers(&dir, &kept).unwrap();
+        seed_presets(&dir);
+        assert!(!load_servers(&dir).iter().any(|s| s.id == "shell"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -42,6 +42,8 @@ interface PermissionsView {
   writeOutside: WriteRule;
   replace: ReplaceRule;
   showSteps: boolean;
+  /** v0.9.7: press Allow on browser site-permission popups during window_act. */
+  autoAllowSitePermissions: boolean;
   tools: ToolInfo[];
   activity: Activity[];
 }
@@ -139,7 +141,9 @@ export function PermissionsTab() {
 
   if (!view) return <div className="set-card">{error || "Loading…"}</div>;
 
-  const rules = (patch: Partial<{ readOutside: ReadRule; writeOutside: WriteRule; replace: ReplaceRule; showSteps: boolean }>) =>
+  const rules = (
+    patch: Partial<{ readOutside: ReadRule; writeOutside: WriteRule; replace: ReplaceRule; showSteps: boolean; autoAllowSitePermissions: boolean }>,
+  ) =>
     call("permissions_set_rules", { patch });
 
   return (
@@ -284,6 +288,32 @@ export function PermissionsTab() {
       </section>
 
       <BrowserRules />
+
+      <section className="set-card" aria-labelledby="perm-site">
+        <h3 id="perm-site" className="perm-heading">Browser site permissions</h3>
+        <div className="set-row set-toggle">
+          <div className="set-text">
+            <label htmlFor="perm-auto-site" className="set-label">Auto-allow browser site permissions</label>
+            <p className="set-hint">
+              When on, Sidekix clicks Allow by itself on browser popups where a site asks for access such as audio, MIDI or
+              notifications. It still pauses and asks you for Windows security (UAC), sign-in, download, installer and Sidekix
+              prompts. Off: every site popup waits for you.
+            </p>
+          </div>
+          <OrbSwitch
+            id="perm-auto-site"
+            checked={view.autoAllowSitePermissions}
+            onChange={(checked: boolean) => void rules({ autoAllowSitePermissions: checked })}
+            width={44}
+            height={24}
+            radius={12}
+            trackColor="rgba(244, 241, 234, 0.16)"
+            trackOnColor="#3ee0c8"
+            thumbColor="#f4f1ea"
+            thumbOnColor="#10231f"
+          />
+        </div>
+      </section>
 
       <section className="set-card" aria-labelledby="perm-tools">
         <h3 id="perm-tools" className="perm-heading">Tools</h3>

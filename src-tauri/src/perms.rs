@@ -5,6 +5,7 @@
 //! `permissions.json` the first time it is read.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -15,6 +16,21 @@ use crate::tools::{too_broad, Activity, ALLOWED};
 const FILE: &str = "permissions.json";
 const LOG: &str = "tool_activity.json";
 const LOG_CAP: usize = 50;
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// Remember the app so dialog handling can read permissions.json without an AppHandle.
+pub fn init(app: AppHandle) {
+    let _ = APP.set(app);
+}
+
+/// v0.9.7: Settings > Permissions > "Auto-allow browser site permissions". False until set,
+/// and false whenever the setting can't be read.
+pub fn auto_allow_site_permissions() -> bool {
+    APP.get()
+        .and_then(|app| app.path().app_config_dir().ok())
+        .is_some_and(|dir| load_permissions(&dir).auto_allow_site_permissions)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -55,6 +71,8 @@ pub struct Permissions {
     pub disabled_tools: Vec<String>,
     /// The v0.8.23 allowed_folders.json was moved in.
     pub migrated: bool,
+    /// v0.9.7: press Allow on browser site-permission popups during window_act. Off by default.
+    pub auto_allow_site_permissions: bool,
 }
 
 impl Default for Permissions {
@@ -68,6 +86,7 @@ impl Default for Permissions {
             show_steps: true,
             disabled_tools: Vec::new(),
             migrated: false,
+            auto_allow_site_permissions: false,
         }
     }
 }
@@ -180,6 +199,7 @@ pub struct PermissionsView {
     pub write_outside: WriteRule,
     pub replace: ReplaceRule,
     pub show_steps: bool,
+    pub auto_allow_site_permissions: bool,
     pub tools: Vec<ToolInfo>,
     pub activity: Vec<Activity>,
 }
@@ -201,6 +221,7 @@ fn view(app: &AppHandle) -> Result<PermissionsView, String> {
         write_outside: perms.write_outside,
         replace: perms.replace,
         show_steps: perms.show_steps,
+        auto_allow_site_permissions: perms.auto_allow_site_permissions,
         tools: TOOL_LABELS
             .iter()
             .map(|(name, label, description)| ToolInfo { name, label, description, enabled: !perms.tool_off(name) })
@@ -238,6 +259,7 @@ pub struct RulesPatch {
     pub write_outside: Option<WriteRule>,
     pub replace: Option<ReplaceRule>,
     pub show_steps: Option<bool>,
+    pub auto_allow_site_permissions: Option<bool>,
 }
 
 #[tauri::command]
@@ -255,6 +277,9 @@ pub fn permissions_set_rules(app: AppHandle, patch: RulesPatch) -> Result<Permis
     }
     if let Some(show) = patch.show_steps {
         perms.show_steps = show;
+    }
+    if let Some(auto) = patch.auto_allow_site_permissions {
+        perms.auto_allow_site_permissions = auto;
     }
     save_permissions(&dir, &perms)?;
     view(&app)
@@ -334,4 +359,45 @@ pub fn permissions_open_workspace(app: AppHandle) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|err| format!("Could not open Explorer: {err}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sidekix-perms-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn auto_allow_site_permissions_defaults_to_off() {
+        assert!(!Permissions::default().auto_allow_site_permissions);
+        // An existing permissions.json from before this setting existed reads as off.
+        let old: Permissions = serde_json::from_str(r#"{"showSteps": true, "migrated": true}"#).unwrap();
+        assert!(!old.auto_allow_site_permissions);
+        let dir = temp_dir("default");
+        std::fs::write(dir.join(FILE), r#"{"migrated": true}"#).unwrap();
+        assert!(!load_permissions(&dir).auto_allow_site_permissions);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auto_allow_site_permissions_round_trips_through_permissions_json() {
+        let dir = temp_dir("roundtrip");
+        let mut perms = Permissions { migrated: true, ..Default::default() };
+        perms.auto_allow_site_permissions = true;
+        save_permissions(&dir, &perms).unwrap();
+        let text = std::fs::read_to_string(dir.join(FILE)).unwrap();
+        assert!(text.contains(r#""autoAllowSitePermissions": true"#), "{text}");
+        assert!(load_permissions(&dir).auto_allow_site_permissions);
+        perms.auto_allow_site_permissions = false;
+        save_permissions(&dir, &perms).unwrap();
+        assert!(!load_permissions(&dir).auto_allow_site_permissions);
+        let patch: RulesPatch = serde_json::from_str(r#"{"autoAllowSitePermissions": true}"#).unwrap();
+        assert_eq!(patch.auto_allow_site_permissions, Some(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
