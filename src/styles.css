@@ -4695,3 +4695,76 @@ html.is-melded .app:not(.is-open):not(.is-menu) button.latch-badge {
   line-height: 0;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25));
 }
+
+/* Settings > Companion: Dot-style character picker. A large preview of the chosen companion with its
+   name, then square tiles that show only the companion. Names live in aria-label and the tooltip. */
+.companion-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 10px 0 14px;
+}
+.companion-hero-name {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f4f1ea;
+}
+.companion-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 64px);
+  gap: 10px;
+}
+.companion-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  border: 2px solid transparent;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.companion-tile:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+.companion-tile:has(input:checked) {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.companion-tile input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.companion-tile:has(input:focus-visible) {
+  outline: 2px solid #3ee0c8;
+  outline-offset: 2px;
+}
+.companion-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25));
+}
+.companion-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.companion-preview-fallback {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0.7;
+}

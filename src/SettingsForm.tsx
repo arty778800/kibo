@@ -10,9 +10,8 @@ import {
   fluffyPlay,
   fluffyPreview,
 } from "./characters/FluffyFigure";
-import { Avatar } from "@winkfold/avatars";
-import type { AvatarShape } from "@winkfold/avatars/core";
-import { DEFAULT_VISI_FIGURE, VISI_FEELINGS, VISI_FIGURES, setVisiFigure, visiPlay } from "./characters/VisiFigure";
+import { CharacterPreview } from "./characters/CharacterPreview";
+import { DEFAULT_VISI_FIGURE, isVisiFigure, VISI_FEELINGS, VISI_FIGURES, setVisiFigure, visiPlay } from "./characters/VisiFigure";
 import { clearHistory, errorText, getSettings, quitApp, saveSettings, type Settings } from "./api";
 import { ActionsEditor } from "./ActionsEditor";
 import { LocalModelSettings, MeldSetting } from "./LocalModelSettings";
@@ -268,6 +267,8 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
 
   const current = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
 
+  const selectedCharacter = characterById(settings.skin || DEFAULT_CHARACTER);
+  const visiLook = isVisiFigure(settings.visiFigure) ? settings.visiFigure : DEFAULT_VISI_FIGURE;
   return (
     <form className="settings settings-shell" onSubmit={onSave}>
       <nav className="settings-nav" aria-label="Settings sections">
@@ -360,32 +361,22 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
               <fieldset className="character-picker">
                 <legend className="set-label">Character</legend>
                 <p className="set-hint">Who sits on your desktop.</p>
-                <div role="radiogroup" aria-label="Character" className="character-options">
+                <div className="companion-hero" aria-hidden="true">
+                  <CharacterPreview character={selectedCharacter} size={104} visiFigure={visiLook} />
+                  <div className="companion-hero-name">{selectedCharacter.name}</div>
+                </div>
+                <div role="radiogroup" aria-label="Character" className="companion-tiles">
                   {CHARACTERS.map((character) => (
-                    <label key={character.id} className="character-option">
+                    <label key={character.id} className="companion-tile" title={character.name}>
                       <input
                         type="radio"
                         name="character"
                         value={character.id}
-                        checked={(settings.skin || DEFAULT_CHARACTER) === character.id}
+                        aria-label={character.name}
+                        checked={selectedCharacter.id === character.id}
                         onChange={() => patch({ skin: character.id })}
                       />
-                      <span className="character-option-head">
-                        {character.type === "winkfold" && character.winkfold && (
-                          <span className="character-winkfold-preview" aria-hidden="true">
-                            <Avatar
-                              avatar={character.winkfold}
-                              size={32}
-                              shape={(character.winkfoldShape ?? "circle") as AvatarShape}
-                              motion="hover"
-                              interactive
-                              embedStyles={false}
-                            />
-                          </span>
-                        )}
-                        <span className="character-name">{character.name}</span>
-                      </span>
-                      {character.description && <span className="character-note">{character.description}</span>}
+                      <CharacterPreview character={character} size={52} visiFigure={visiLook} />
                     </label>
                   ))}
                 </div>
