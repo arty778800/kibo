@@ -145,6 +145,7 @@ export function MeldSetting({ settings, patch }: { settings: Settings; patch: (p
             ? "Drop a companion next to a window to meld into it, and drag other windows onto it to stack them into one context chain."
             : caps?.meldNote || "Not supported on this system."}
           {supported && caps?.os === "linux" ? " On Linux this works in X11 sessions." : ""}
+          {supported && caps?.os === "macos" && caps?.meldNote ? " " + caps.meldNote : ""}
         </p>
       </div>
       <OrbSwitch id="window-meld" checked={on} disabled={!supported} onChange={(checked) => patch({ windowMeld: checked })} width={44} height={24} radius={12}

@@ -23,6 +23,8 @@ mod fullscreen;
 mod help;
 mod history;
 mod latch;
+#[cfg(target_os = "macos")]
+mod macos_win;
 mod markitdown;
 mod local;
 #[cfg(target_os = "linux")]
@@ -1507,7 +1509,16 @@ fn meld_support() -> (bool, &'static str) {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn meld_support() -> (bool, &'static str) {
+    if crate::macos_win::accessibility_trusted() {
+        (true, "")
+    } else {
+        (true, "Enable Accessibility for Sidekix in System Settings > Privacy & Security > Accessibility to read window text and stack windows.")
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn meld_support() -> (bool, &'static str) {
     (false, "Not supported on this system.")
 }

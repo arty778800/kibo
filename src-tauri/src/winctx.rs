@@ -41,7 +41,18 @@ pub fn fit_within(width: u32, height: u32, max: u32) -> (u32, u32) {
 pub fn is_browser(process: &str) -> bool {
     matches!(
         process.to_ascii_lowercase().as_str(),
-        "chrome.exe" | "msedge.exe" | "brave.exe" | "firefox.exe"
+        "chrome.exe"
+            | "msedge.exe"
+            | "brave.exe"
+            | "firefox.exe"
+            | "google chrome"
+            | "safari"
+            | "microsoft edge"
+            | "brave browser"
+            | "firefox"
+            | "arc"
+            | "vivaldi"
+            | "opera"
     )
 }
 
@@ -66,13 +77,18 @@ pub fn encode_jpeg(image: image::RgbaImage) -> Result<(String, u32, u32), String
 #[cfg(target_os = "windows")]
 pub use imp::{alive, app_windows, browser_url_of, capture_area, current_target, describe, exists, frame_rect, front_target_skipping, last_target, shoot, start_watch, title, usable_target, window_text};
 
-// Off Windows: Linux reads windows through X11 (x11.rs). macOS has no window reading yet
-// (Phase 2 of the macOS port: CGWindowList + Accessibility), so it reports no windows.
+#[cfg(target_os = "macos")]
+pub use crate::macos_win::{
+    alive, app_windows, browser_url_of, capture_area, current_target, describe, exists, frame_rect,
+    front_target_skipping, last_target, shoot, start_watch, title, usable_target, window_text,
+};
+
+// Off Windows/macOS: Linux reads windows through X11 (x11.rs).
 #[cfg(target_os = "linux")]
 pub fn app_windows() -> Vec<(isize, (i32, i32, i32, i32))> {
     crate::x11::app_windows()
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn app_windows() -> Vec<(isize, (i32, i32, i32, i32))> {
     Vec::new()
 }
@@ -80,7 +96,7 @@ pub fn app_windows() -> Vec<(isize, (i32, i32, i32, i32))> {
 pub fn alive(_hwnd: isize) -> bool {
     crate::x11::alive(_hwnd)
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn alive(_hwnd: isize) -> bool {
     false
 }
@@ -88,7 +104,7 @@ pub fn alive(_hwnd: isize) -> bool {
 pub fn exists(_hwnd: isize) -> bool {
     crate::x11::exists_win(_hwnd)
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn exists(_hwnd: isize) -> bool {
     false
 }
@@ -96,15 +112,15 @@ pub fn exists(_hwnd: isize) -> bool {
 pub fn title(_hwnd: isize) -> String {
     crate::x11::title(_hwnd)
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn title(_hwnd: isize) -> String {
     String::new()
 }
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn window_text(_hwnd: isize, _max: usize) -> Option<String> {
     None
 }
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn browser_url_of(_hwnd: isize) -> Option<String> {
     None
 }
@@ -139,21 +155,21 @@ pub fn tidy_text(raw: &str, max: usize) -> String {
     out.trim().to_string()
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn start_watch() {}
 #[cfg(target_os = "linux")]
 pub fn last_target() -> Option<isize> {
     crate::x11::last_target()
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn last_target() -> Option<isize> {
     None
 }
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn current_target() -> Option<isize> {
     None
 }
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn shoot(_hwnd: isize) -> Result<WindowShot, String> {
     Err("Window analysis isn't available on this system yet.".into())
 }
@@ -161,7 +177,7 @@ pub fn shoot(_hwnd: isize) -> Result<WindowShot, String> {
 pub fn frame_rect(_hwnd: isize) -> Option<(i32, i32, i32, i32)> {
     crate::x11::frame_rect(_hwnd)
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn frame_rect(_hwnd: isize) -> Option<(i32, i32, i32, i32)> {
     None
 }
@@ -169,11 +185,11 @@ pub fn frame_rect(_hwnd: isize) -> Option<(i32, i32, i32, i32)> {
 pub fn describe(_hwnd: isize) -> (String, String) {
     crate::x11::describe(_hwnd)
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn describe(_hwnd: isize) -> (String, String) {
     (String::new(), String::new())
 }
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn front_target_skipping(_skip: &[&str]) -> Option<isize> {
     None
 }
@@ -182,11 +198,11 @@ pub fn front_target_skipping(_skip: &[&str]) -> Option<isize> {
 pub fn usable_target(_hwnd: isize) -> bool {
     crate::x11::usable_target(_hwnd)
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn usable_target(_hwnd: isize) -> bool {
     false
 }
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn capture_area(_l: i32, _t: i32, _r: i32, _b: i32) -> Result<image::RgbaImage, String> {
     Err("Circle to snip isn't available on this system yet.".into())
 }

@@ -64,9 +64,9 @@ pub fn set_meld_enabled(on: bool) {
     MELD_ON.store(on, Ordering::SeqCst);
 }
 
-/// Can this system meld windows at all? Windows, or Linux on X11.
+/// Can this system meld windows at all? Windows, macOS, or Linux on X11.
 pub fn meld_supported() -> bool {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         true
     }
@@ -74,7 +74,7 @@ pub fn meld_supported() -> bool {
     {
         crate::x11::available()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         false
     }
@@ -203,6 +203,11 @@ fn ensure_meld(app: &AppHandle) -> Result<(), String> {
     if let Ok(hwnd) = window.hwnd() {
         MELD_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
     }
+    #[cfg(target_os = "macos")]
+    if let Ok(ns) = window.ns_window() {
+        let ptr = ns as usize;
+        let _ = window.run_on_main_thread(move || crate::macos_win::configure_meld_window(ptr));
+    }
     Ok(())
 }
 
@@ -219,6 +224,11 @@ fn overlay_visible(app: &AppHandle, show: bool) {
         if show {
             let _ = window.show();
             let _ = window.set_ignore_cursor_events(true);
+            #[cfg(target_os = "macos")]
+            if let Ok(ns) = window.ns_window() {
+                let ptr = ns as usize;
+                let _ = window.run_on_main_thread(move || crate::macos_win::configure_meld_window(ptr));
+            }
         } else {
             let _ = window.hide();
         }
@@ -310,7 +320,58 @@ fn follow_overlay(app: &AppHandle, anchor: isize) {
     overlay_visible(app, true);
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn follow_overlay(app: &AppHandle, anchor: isize) {
+    static LAST_MELD_RECT: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+    if !winctx::alive(anchor) {
+        overlay_visible(app, false);
+        return;
+    }
+    let stack = STACK.lock().map(|s| s.clone()).unwrap_or_default();
+    if crate::macos_win::moving() == 0 && crate::macos_win::is_occluded(anchor, &stack) {
+        overlay_visible(app, false);
+        return;
+    }
+    let Some((l, t, r, b)) = stack_bounds(anchor) else { return };
+    if let Some(window) = app.get_webview_window("meld") {
+        let changed = LAST_MELD_RECT
+            .lock()
+            .map(|mut last| {
+                if *last == Some((l, t, r, b)) {
+                    false
+                } else {
+                    *last = Some((l, t, r, b));
+                    true
+                }
+            })
+            .unwrap_or(true);
+        if changed {
+            let scale = window.scale_factor().unwrap_or_else(|_| crate::macos_win::main_scale());
+            if let Ok(ns) = window.ns_window() {
+                let ptr = ns as usize;
+                let _ = window.run_on_main_thread(move || {
+                    crate::macos_win::set_meld_frame(ptr, l, t, r, b, scale);
+                });
+            } else {
+                let _ = window.set_position(PhysicalPosition::new(l, t));
+                let _ = window.set_size(tauri::PhysicalSize::new((r - l).max(1) as u32, (b - t).max(1) as u32));
+            }
+            let (anchor_frac, anchor_frame) = match (STATE.lock(), winctx::frame_rect(anchor)) {
+                (Ok(st), Some(frame)) => (st.frac, frame),
+                _ => return,
+            };
+            let cy = head_cy(anchor_frame, anchor_frac, main_scale(app));
+            let ov = ((cy - t as f64) / (b - t).max(1) as f64).clamp(0.02, 0.98);
+            let differs = MELD.lock().ok().and_then(|g| g.as_ref().map(|m| (m.frac - ov).abs() > 0.002)).unwrap_or(false);
+            if differs {
+                update_meld(app, |m| m.frac = ov);
+            }
+        }
+    }
+    overlay_visible(app, true);
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn follow_overlay(_app: &AppHandle, _anchor: isize) {}
 
 fn hide_overlay_later(app: &AppHandle) {
@@ -376,7 +437,11 @@ fn modifier_held() -> bool {
     {
         crate::x11::shift_or_ctrl()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos_win::shift_or_ctrl()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         false
     }
@@ -698,6 +763,8 @@ fn ensure_thread(app: &AppHandle) {
             tick = tick.wrapping_add(1);
             #[cfg(target_os = "linux")]
             xstack::tick(anchor, tick);
+            #[cfg(target_os = "macos")]
+            macstack::tick(anchor, tick);
             if anchor != 0 && !MELD_ON.load(Ordering::SeqCst) {
                 // Turned off in Settings: let go.
                 if let Ok(mut st) = STATE.lock() {
@@ -730,6 +797,8 @@ fn ensure_thread(app: &AppHandle) {
                 stacking::keep_stacked(anchor, false);
                 #[cfg(target_os = "linux")]
                 xstack::keep_stacked(anchor, false);
+                #[cfg(target_os = "macos")]
+                macstack::keep_stacked(anchor, false);
                 follow_overlay(&app, anchor);
             }
             // Titles and closes, about four times a second.
@@ -1127,6 +1196,160 @@ mod xstack {
                     }
                 }
                 x11::MoveEvent::Ended(raw) => {
+                    set_hover(false);
+                    if a != 0 && raw != a {
+                        dropped(a, raw);
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/// macOS stacking: polls CGWindowList + mouse button state while melded to detect dragging
+/// another window onto (or off) the melded anchor, then cascades and raises back-to-front via AX.
+#[cfg(target_os = "macos")]
+mod macstack {
+    use super::*;
+    use crate::macos_win;
+
+    fn anchor_now() -> isize {
+        if !MELD_ON.load(Ordering::SeqCst) {
+            return 0;
+        }
+        STATE.lock().map(|st| if st.hold { 0 } else { st.anchor }).unwrap_or(0)
+    }
+
+    fn set_hover(on: bool) {
+        if HOVER.swap(on, Ordering::SeqCst) == on {
+            return;
+        }
+        if let Some(app) = APP.get() {
+            update_meld(app, |m| m.hover = on);
+        }
+    }
+
+    fn zone(anchor: isize, moving: isize) -> Option<(i32, i32, i32, i32)> {
+        let (mut l, mut t, mut r, mut b) = winctx::frame_rect(anchor)?;
+        for h in STACK.lock().map(|s| s.clone()).unwrap_or_default() {
+            if h == moving || !winctx::alive(h) {
+                continue;
+            }
+            if let Some((l2, t2, r2, b2)) = winctx::frame_rect(h) {
+                l = l.min(l2);
+                t = t.min(t2);
+                r = r.max(r2);
+                b = b.max(b2);
+            }
+        }
+        Some((l, t, r, b))
+    }
+
+    fn over_stack(anchor: isize, moving: isize) -> bool {
+        let Some((l, t, r, b)) = zone(anchor, moving) else { return false };
+        if let Some((cx, cy)) = macos_win::cursor() {
+            if cx >= l && cx < r && cy >= t && cy < b {
+                return true;
+            }
+        }
+        let Some((ml, mt, mr, mb)) = winctx::frame_rect(moving) else { return false };
+        let iw = (mr.min(r) - ml.max(l)).max(0) as f64;
+        let ih = (mb.min(b) - mt.max(t)).max(0) as f64;
+        let area = ((mr - ml).max(1) as f64) * ((mb - mt).max(1) as f64);
+        iw * ih / area >= STACK_OVERLAP
+    }
+
+    fn dropped(anchor: isize, raw: isize) {
+        let Some(app) = APP.get() else { return };
+        let stacked = STACK.lock().map(|s| s.contains(&raw)).unwrap_or(false);
+        if over_stack(anchor, raw) {
+            if !stacked {
+                if let Ok(mut stack) = STACK.lock() {
+                    stack.push(raw);
+                }
+                let (title, process) = winctx::describe(raw);
+                let _ = app.emit("latch-stack-add", Target { hwnd: raw, title, process });
+                let gulp = GULPS.fetch_add(1, Ordering::SeqCst) + 1;
+                update_meld(app, |m| m.gulp = gulp);
+            }
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(60));
+                keep_stacked(anchor, true);
+            });
+        } else if stacked {
+            if let Ok(mut stack) = STACK.lock() {
+                stack.retain(|h| *h != raw);
+            }
+            let _ = app.emit("latch-stack-remove", raw);
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(60));
+                keep_stacked(anchor, true);
+            });
+        }
+    }
+
+    pub fn keep_stacked(anchor: isize, force: bool) {
+        let stack = STACK.lock().map(|s| s.clone()).unwrap_or_default();
+        macos_win::set_stacked(stack.clone());
+        if stack.is_empty() {
+            if let Ok(mut last) = LAST_ANCHOR.lock() {
+                *last = None;
+            }
+            return;
+        }
+        let Some((l, t, r, b)) = winctx::frame_rect(anchor) else { return };
+        if !force {
+            if let Ok(last) = LAST_ANCHOR.lock() {
+                if *last == Some((l, t, r, b)) {
+                    return;
+                }
+            }
+        }
+        if let Ok(mut last) = LAST_ANCHOR.lock() {
+            *last = Some((l, t, r, b));
+        }
+        let side = STATE.lock().map(|st| st.side).unwrap_or(Side::Right);
+        let s = APP.get().map(main_scale).unwrap_or_else(macos_win::main_scale);
+        let step = (STACK_STEP * s).round() as i32;
+        let n = stack.len() as i32;
+        let dx = if side == Side::Right { -step } else { step };
+        let top = macos_win::work_area_top();
+        let dy = if t - step * n >= top - 8 { -step } else { step };
+        let moving = macos_win::moving();
+
+        // Position each stacked window in cascade order, then raise back-to-front so anchor stays on top.
+        for (i, h) in stack.iter().enumerate() {
+            let k = i as i32 + 1;
+            if *h != moving && winctx::exists(*h) {
+                macos_win::place_window(*h, l + dx * k, t + dy * k, r + dx * k, b + dy * k);
+            }
+        }
+        if force {
+            for h in stack.iter().rev() {
+                if *h != moving && winctx::exists(*h) {
+                    macos_win::raise_window(*h);
+                }
+            }
+            if winctx::exists(anchor) {
+                macos_win::raise_window(anchor);
+            }
+        }
+    }
+
+    pub fn tick(anchor: isize, n: u32) {
+        if n % 3 != 0 {
+            return;
+        }
+        let a = if anchor != 0 { anchor_now() } else { 0 };
+        for event in macos_win::poll_moves(a) {
+            match event {
+                macos_win::MoveEvent::Moving(raw) => {
+                    if a != 0 {
+                        set_hover(over_stack(a, raw));
+                    }
+                }
+                macos_win::MoveEvent::Ended(raw) => {
                     set_hover(false);
                     if a != 0 && raw != a {
                         dropped(a, raw);

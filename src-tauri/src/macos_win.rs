@@ -1,0 +1,1086 @@
+//! macOS window introspection, Accessibility reading, overlay positioning, and drag-to-stack.
+//!
+//! Uses direct CoreGraphics, CoreFoundation, ApplicationServices (AXUIElement), and Objective-C
+//! FFI so no extra macOS crates are needed. Every window handle (isize) is a CGWindowID
+//! (u32 as isize). All rects returned to winctx and latch are in Tauri physical pixels
+//! (Quartz logical points multiplied by the main display's backing scale, matching lib.rs
+//! mouse::cursor and layout.rs).
+
+#![cfg(target_os = "macos")]
+
+use std::collections::VecDeque;
+use std::ffi::{CStr, c_char, c_void};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+type CFTypeRef = *const c_void;
+type CFArrayRef = *const c_void;
+type CFDictionaryRef = *const c_void;
+type CFStringRef = *const c_void;
+type CFNumberRef = *const c_void;
+type CFBooleanRef = *const c_void;
+type CFIndex = isize;
+type AXUIElementRef = *const c_void;
+type AXValueRef = *const c_void;
+type AXError = i32;
+
+const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+const K_CF_NUMBER_SINT32: CFIndex = 3;
+const K_CF_NUMBER_SINT64: CFIndex = 4;
+const K_CF_NUMBER_FLOAT64: CFIndex = 6;
+
+const K_CG_WINDOW_LIST_OPTION_ALL: u32 = 0;
+const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
+const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
+const K_CG_NULL_WINDOW_ID: u32 = 0;
+
+const K_CG_EVENT_SOURCE_COMBINED: i32 = 0;
+const K_CG_EVENT_FLAG_SHIFT: u64 = 0x0002_0000;
+const K_CG_EVENT_FLAG_CONTROL: u64 = 0x0004_0000;
+
+const K_AX_ERROR_SUCCESS: AXError = 0;
+const K_AX_VALUE_CGPOINT: u32 = 1;
+const K_AX_VALUE_CGSIZE: u32 = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+struct CGPoint {
+    x: f64,
+    y: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+struct CGSize {
+    width: f64,
+    height: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+struct CGRect {
+    origin: CGPoint,
+    size: CGSize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct NSRect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    unsafe fn CFRelease(cf: CFTypeRef);
+    unsafe fn CFRetain(cf: CFTypeRef) -> CFTypeRef;
+    unsafe fn CFGetTypeID(cf: CFTypeRef) -> usize;
+    unsafe fn CFStringGetTypeID() -> usize;
+    unsafe fn CFArrayGetTypeID() -> usize;
+    unsafe fn CFURLGetTypeID() -> usize;
+    unsafe fn CFURLGetString(url: CFTypeRef) -> CFStringRef;
+    unsafe fn CFArrayGetCount(array: CFArrayRef) -> CFIndex;
+    unsafe fn CFArrayGetValueAtIndex(array: CFArrayRef, idx: CFIndex) -> *const c_void;
+    unsafe fn CFDictionaryGetValue(dict: CFDictionaryRef, key: *const c_void) -> *const c_void;
+    unsafe fn CFStringCreateWithBytes(
+        alloc: *const c_void,
+        bytes: *const u8,
+        num_bytes: CFIndex,
+        encoding: u32,
+        is_external: u8,
+    ) -> CFStringRef;
+    unsafe fn CFStringGetLength(s: CFStringRef) -> CFIndex;
+    unsafe fn CFStringGetMaximumSizeForEncoding(len: CFIndex, encoding: u32) -> CFIndex;
+    unsafe fn CFStringGetCString(
+        s: CFStringRef,
+        buf: *mut c_char,
+        buf_size: CFIndex,
+        encoding: u32,
+    ) -> u8;
+    unsafe fn CFNumberGetValue(num: CFNumberRef, the_type: CFIndex, value_ptr: *mut c_void) -> u8;
+    unsafe fn CFBooleanGetValue(b: CFBooleanRef) -> u8;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    unsafe fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFArrayRef;
+    unsafe fn CGRectMakeWithDictionaryRepresentation(
+        dict: CFDictionaryRef,
+        rect: *mut CGRect,
+    ) -> u8;
+    unsafe fn CGMainDisplayID() -> u32;
+    unsafe fn CGDisplayBounds(display: u32) -> CGRect;
+    unsafe fn CGDisplayCopyDisplayMode(display: u32) -> *mut c_void;
+    unsafe fn CGDisplayModeGetWidth(mode: *mut c_void) -> usize;
+    unsafe fn CGDisplayModeGetPixelWidth(mode: *mut c_void) -> usize;
+    unsafe fn CGDisplayModeRelease(mode: *mut c_void);
+    unsafe fn CGEventCreate(source: *const c_void) -> *mut c_void;
+    unsafe fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
+    unsafe fn CGEventSourceFlagsState(state_id: i32) -> u64;
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    unsafe fn AXIsProcessTrusted() -> u8;
+    unsafe fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
+    unsafe fn AXUIElementCopyAttributeValue(
+        element: AXUIElementRef,
+        attribute: CFStringRef,
+        value: *mut CFTypeRef,
+    ) -> AXError;
+    unsafe fn AXUIElementSetAttributeValue(
+        element: AXUIElementRef,
+        attribute: CFStringRef,
+        value: CFTypeRef,
+    ) -> AXError;
+    unsafe fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> AXError;
+    unsafe fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, timeout: f32) -> AXError;
+    unsafe fn AXValueCreate(the_type: u32, value_ptr: *const c_void) -> AXValueRef;
+    unsafe fn AXValueGetValue(value: AXValueRef, the_type: u32, value_ptr: *mut c_void) -> u8;
+    unsafe fn _AXUIElementGetWindow(element: AXUIElementRef, id_out: *mut u32) -> AXError;
+}
+
+#[link(name = "objc")]
+unsafe extern "C" {
+    unsafe fn objc_getClass(name: *const c_char) -> *mut c_void;
+    unsafe fn sel_registerName(name: *const c_char) -> *mut c_void;
+    unsafe fn objc_msgSend();
+}
+
+// ---- RAII wrapper for owned CoreFoundation references ----
+
+struct CfOwned(CFTypeRef);
+
+impl CfOwned {
+    fn new(ptr: CFTypeRef) -> Option<Self> {
+        if ptr.is_null() { None } else { Some(Self(ptr)) }
+    }
+    fn as_ptr(&self) -> CFTypeRef {
+        self.0
+    }
+}
+
+impl Drop for CfOwned {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { CFRelease(self.0) };
+        }
+    }
+}
+
+fn retain_cf(ptr: CFTypeRef) -> Option<CfOwned> {
+    if ptr.is_null() {
+        return None;
+    }
+    CfOwned::new(unsafe { CFRetain(ptr) })
+}
+
+fn cf_str(s: &str) -> Option<CfOwned> {
+    let ptr = unsafe {
+        CFStringCreateWithBytes(
+            std::ptr::null(),
+            s.as_ptr(),
+            s.len() as CFIndex,
+            K_CF_STRING_ENCODING_UTF8,
+            0,
+        )
+    };
+    CfOwned::new(ptr)
+}
+
+unsafe fn cf_to_string(ptr: CFTypeRef) -> Option<String> {
+    if ptr.is_null() {
+        return None;
+    }
+    unsafe {
+        if CFGetTypeID(ptr) == CFURLGetTypeID() {
+            let s = CFURLGetString(ptr);
+            return cf_to_string(s);
+        }
+        if CFGetTypeID(ptr) != CFStringGetTypeID() {
+            return None;
+        }
+        let len = CFStringGetLength(ptr);
+        if len <= 0 {
+            return Some(String::new());
+        }
+        let cap = CFStringGetMaximumSizeForEncoding(len, K_CF_STRING_ENCODING_UTF8) + 1;
+        let mut buf = vec![0u8; cap.max(1) as usize];
+        if CFStringGetCString(ptr, buf.as_mut_ptr() as *mut c_char, cap, K_CF_STRING_ENCODING_UTF8) == 0 {
+            return None;
+        }
+        let cstr = CStr::from_ptr(buf.as_ptr() as *const c_char);
+        Some(cstr.to_string_lossy().into_owned())
+    }
+}
+
+unsafe fn dict_get(dict: CFDictionaryRef, key: &str) -> *const c_void {
+    let Some(k) = cf_str(key) else { return std::ptr::null() };
+    unsafe { CFDictionaryGetValue(dict, k.as_ptr()) }
+}
+
+unsafe fn dict_i32(dict: CFDictionaryRef, key: &str) -> Option<i32> {
+    let val = unsafe { dict_get(dict, key) };
+    if val.is_null() {
+        return None;
+    }
+    let mut out: i32 = 0;
+    if unsafe { CFNumberGetValue(val, K_CF_NUMBER_SINT32, &mut out as *mut i32 as *mut c_void) } != 0 {
+        Some(out)
+    } else {
+        let mut out64: i64 = 0;
+        if unsafe { CFNumberGetValue(val, K_CF_NUMBER_SINT64, &mut out64 as *mut i64 as *mut c_void) } != 0 {
+            Some(out64 as i32)
+        } else {
+            None
+        }
+    }
+}
+
+unsafe fn dict_f64(dict: CFDictionaryRef, key: &str) -> Option<f64> {
+    let val = unsafe { dict_get(dict, key) };
+    if val.is_null() {
+        return None;
+    }
+    let mut out: f64 = 0.0;
+    if unsafe { CFNumberGetValue(val, K_CF_NUMBER_FLOAT64, &mut out as *mut f64 as *mut c_void) } != 0 {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+unsafe fn dict_bool(dict: CFDictionaryRef, key: &str) -> Option<bool> {
+    let val = unsafe { dict_get(dict, key) };
+    if val.is_null() {
+        return None;
+    }
+    Some(unsafe { CFBooleanGetValue(val) } != 0)
+}
+
+unsafe fn dict_string(dict: CFDictionaryRef, key: &str) -> Option<String> {
+    let val = unsafe { dict_get(dict, key) };
+    unsafe { cf_to_string(val) }
+}
+
+unsafe fn dict_rect(dict: CFDictionaryRef, key: &str) -> Option<CGRect> {
+    let val = unsafe { dict_get(dict, key) };
+    if val.is_null() {
+        return None;
+    }
+    let mut rect = CGRect::default();
+    if unsafe { CGRectMakeWithDictionaryRepresentation(val, &mut rect) } != 0 {
+        Some(rect)
+    } else {
+        None
+    }
+}
+
+// ---- Scale & coordinate helpers ----
+
+pub fn accessibility_trusted() -> bool {
+    unsafe { AXIsProcessTrusted() != 0 }
+}
+
+/// Main display backing scale (points -> physical pixels), cached for 1 second.
+pub fn main_scale() -> f64 {
+    static BASE: OnceLock<Instant> = OnceLock::new();
+    static SCALE_BITS: AtomicU64 = AtomicU64::new(0);
+    static READ_AT_MS: AtomicU64 = AtomicU64::new(0);
+    let now = BASE.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1;
+    let bits = SCALE_BITS.load(Ordering::Relaxed);
+    if bits != 0 && now.saturating_sub(READ_AT_MS.load(Ordering::Relaxed)) < 1000 {
+        return f64::from_bits(bits);
+    }
+    let scale = unsafe {
+        let mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
+        if mode.is_null() {
+            1.0
+        } else {
+            let (pts, px) = (CGDisplayModeGetWidth(mode), CGDisplayModeGetPixelWidth(mode));
+            CGDisplayModeRelease(mode);
+            if pts == 0 || px == 0 { 1.0 } else { px as f64 / pts as f64 }
+        }
+    };
+    SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);
+    READ_AT_MS.store(now, Ordering::Relaxed);
+    scale
+}
+
+fn rect_to_phys(r: CGRect, scale: f64) -> (i32, i32, i32, i32) {
+    let l = (r.origin.x * scale).round() as i32;
+    let t = (r.origin.y * scale).round() as i32;
+    let right = ((r.origin.x + r.size.width) * scale).round() as i32;
+    let bottom = ((r.origin.y + r.size.height) * scale).round() as i32;
+    (l, t, right, bottom)
+}
+
+// ---- Window enumeration ----
+
+#[derive(Clone, Debug)]
+struct WinInfo {
+    wid: u32,
+    pid: i32,
+    owner: String,
+    name: String,
+    layer: i32,
+    alpha: f64,
+    _onscreen: bool,
+    bounds: CGRect,
+}
+
+fn is_shell_owner(owner: &str) -> bool {
+    matches!(
+        owner,
+        "Window Server"
+            | "Dock"
+            | "SystemUIServer"
+            | "Control Center"
+            | "Notification Center"
+            | "Spotlight"
+            | "loginwindow"
+            | "Wallpaper"
+            | "WindowManager"
+            | "ScreenSaverEngine"
+            | "UniversalControl"
+            | "TextInputMenuAgent"
+            | "OSDUIHelper"
+    )
+}
+
+fn list_windows(onscreen_only: bool) -> Vec<WinInfo> {
+    let opts = if onscreen_only {
+        K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS
+    } else {
+        K_CG_WINDOW_LIST_OPTION_ALL | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS
+    };
+    let Some(arr) = CfOwned::new(unsafe { CGWindowListCopyWindowInfo(opts, K_CG_NULL_WINDOW_ID) }) else {
+        return Vec::new();
+    };
+    let count = unsafe { CFArrayGetCount(arr.as_ptr()) };
+    let mut out = Vec::with_capacity(count.max(0) as usize);
+    for i in 0..count {
+        let dict = unsafe { CFArrayGetValueAtIndex(arr.as_ptr(), i) };
+        if dict.is_null() {
+            continue;
+        }
+        unsafe {
+            let Some(wid) = dict_i32(dict, "kCGWindowNumber") else { continue };
+            let pid = dict_i32(dict, "kCGWindowOwnerPID").unwrap_or(0);
+            let layer = dict_i32(dict, "kCGWindowLayer").unwrap_or(0);
+            let alpha = dict_f64(dict, "kCGWindowAlpha").unwrap_or(1.0);
+            let onscreen = dict_bool(dict, "kCGWindowIsOnscreen").unwrap_or(false);
+            let owner = dict_string(dict, "kCGWindowOwnerName").unwrap_or_default();
+            let name = dict_string(dict, "kCGWindowName").unwrap_or_default();
+            let Some(bounds) = dict_rect(dict, "kCGWindowBounds") else { continue };
+            out.push(WinInfo {
+                wid: wid as u32,
+                pid,
+                owner,
+                name,
+                layer,
+                alpha,
+                _onscreen: onscreen,
+                bounds,
+            });
+        }
+    }
+    out
+}
+
+fn is_usable_info(w: &WinInfo, my_pid: i32) -> bool {
+    w.wid != 0
+        && w.pid != my_pid
+        && w.layer == 0
+        && w.alpha > 0.01
+        && w.bounds.size.width >= 120.0
+        && w.bounds.size.height >= 80.0
+        && !is_shell_owner(&w.owner)
+}
+
+fn find_info(hwnd: isize, onscreen_only: bool) -> Option<WinInfo> {
+    if hwnd <= 0 {
+        return None;
+    }
+    let target = hwnd as u32;
+    list_windows(onscreen_only).into_iter().find(|w| w.wid == target)
+}
+
+// ---- Foreground watcher ----
+
+static LAST_TARGET: AtomicIsize = AtomicIsize::new(0);
+static WATCH_STARTED: AtomicBool = AtomicBool::new(false);
+
+fn note_frontmost() {
+    let my_pid = std::process::id() as i32;
+    if let Some(front) = list_windows(true).into_iter().find(|w| is_usable_info(w, my_pid)) {
+        LAST_TARGET.store(front.wid as isize, Ordering::Relaxed);
+    }
+}
+
+pub fn start_watch() {
+    if WATCH_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        loop {
+            note_frontmost();
+            std::thread::sleep(Duration::from_millis(400));
+        }
+    });
+}
+
+// ---- Public winctx API ----
+
+pub fn app_windows() -> Vec<(isize, (i32, i32, i32, i32))> {
+    let my_pid = std::process::id() as i32;
+    let s = main_scale();
+    list_windows(true)
+        .into_iter()
+        .filter(|w| is_usable_info(w, my_pid))
+        .map(|w| (w.wid as isize, rect_to_phys(w.bounds, s)))
+        .collect()
+}
+
+pub fn alive(hwnd: isize) -> bool {
+    let my_pid = std::process::id() as i32;
+    find_info(hwnd, true).map(|w| is_usable_info(&w, my_pid)).unwrap_or(false)
+}
+
+pub fn exists(hwnd: isize) -> bool {
+    let my_pid = std::process::id() as i32;
+    find_info(hwnd, false)
+        .map(|w| w.pid != my_pid && w.layer == 0 && !is_shell_owner(&w.owner))
+        .unwrap_or(false)
+}
+
+pub fn usable_target(hwnd: isize) -> bool {
+    alive(hwnd)
+}
+
+pub fn frame_rect(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    let w = find_info(hwnd, true).or_else(|| find_info(hwnd, false))?;
+    if w.bounds.size.width < 1.0 || w.bounds.size.height < 1.0 {
+        return None;
+    }
+    Some(rect_to_phys(w.bounds, main_scale()))
+}
+
+pub fn title(hwnd: isize) -> String {
+    let Some(w) = find_info(hwnd, true).or_else(|| find_info(hwnd, false)) else {
+        return String::new();
+    };
+    if !w.name.trim().is_empty() {
+        return w.name;
+    }
+    if accessibility_trusted() {
+        if let Some(ax_win) = find_ax_window(&w) {
+            if let Some(t) = ax_string(ax_win.as_ptr(), "AXTitle").filter(|s| !s.trim().is_empty()) {
+                return t;
+            }
+        }
+    }
+    w.owner
+}
+
+pub fn describe(hwnd: isize) -> (String, String) {
+    let Some(w) = find_info(hwnd, true).or_else(|| find_info(hwnd, false)) else {
+        return (String::new(), String::new());
+    };
+    let t = if !w.name.trim().is_empty() {
+        w.name.clone()
+    } else if accessibility_trusted() {
+        find_ax_window(&w)
+            .and_then(|ax_win| ax_string(ax_win.as_ptr(), "AXTitle"))
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| w.owner.clone())
+    } else {
+        w.owner.clone()
+    };
+    (t, w.owner)
+}
+
+pub fn last_target() -> Option<isize> {
+    let saved = LAST_TARGET.load(Ordering::Relaxed);
+    if saved > 0 && alive(saved) {
+        return Some(saved);
+    }
+    app_windows().into_iter().next().map(|(h, _)| h)
+}
+
+/// Frontmost non-Sidekix usable window (or the window under the cursor if applicable, falling back
+/// to last_target). Used by the Analyze Window hotkey and menu action.
+pub fn current_target() -> Option<isize> {
+    let my_pid = std::process::id() as i32;
+    let usable: Vec<WinInfo> = list_windows(true)
+        .into_iter()
+        .filter(|w| is_usable_info(w, my_pid))
+        .collect();
+    if let Some((cx, cy)) = cursor() {
+        let s = main_scale();
+        if let Some(under) = usable.iter().find(|w| {
+            let (l, t, r, b) = rect_to_phys(w.bounds, s);
+            cx >= l && cx < r && cy >= t && cy < b
+        }) {
+            LAST_TARGET.store(under.wid as isize, Ordering::Relaxed);
+            return Some(under.wid as isize);
+        }
+    }
+    if let Some(first) = usable.first() {
+        LAST_TARGET.store(first.wid as isize, Ordering::Relaxed);
+        return Some(first.wid as isize);
+    }
+    last_target()
+}
+
+pub fn front_target_skipping(skip: &[&str]) -> Option<isize> {
+    let my_pid = std::process::id() as i32;
+    for w in list_windows(true) {
+        if !is_usable_info(&w, my_pid) {
+            continue;
+        }
+        let owner_low = w.owner.to_ascii_lowercase();
+        if skip.iter().any(|s| owner_low == s.to_ascii_lowercase()) {
+            continue;
+        }
+        return Some(w.wid as isize);
+    }
+    None
+}
+
+// ---- Accessibility (AXUIElement) helpers ----
+
+fn ax_copy_attr(el: AXUIElementRef, attr: &str) -> Option<CfOwned> {
+    let k = cf_str(attr)?;
+    let mut val: CFTypeRef = std::ptr::null();
+    let err = unsafe { AXUIElementCopyAttributeValue(el, k.as_ptr(), &mut val) };
+    if err != K_AX_ERROR_SUCCESS {
+        return None;
+    }
+    CfOwned::new(val)
+}
+
+fn ax_string(el: AXUIElementRef, attr: &str) -> Option<String> {
+    let v = ax_copy_attr(el, attr)?;
+    unsafe { cf_to_string(v.as_ptr()) }
+}
+
+fn ax_point(el: AXUIElementRef, attr: &str) -> Option<CGPoint> {
+    let v = ax_copy_attr(el, attr)?;
+    let mut pt = CGPoint::default();
+    if unsafe { AXValueGetValue(v.as_ptr(), K_AX_VALUE_CGPOINT, &mut pt as *mut CGPoint as *mut c_void) } != 0 {
+        Some(pt)
+    } else {
+        None
+    }
+}
+
+fn ax_size(el: AXUIElementRef, attr: &str) -> Option<CGSize> {
+    let v = ax_copy_attr(el, attr)?;
+    let mut sz = CGSize::default();
+    if unsafe { AXValueGetValue(v.as_ptr(), K_AX_VALUE_CGSIZE, &mut sz as *mut CGSize as *mut c_void) } != 0 {
+        Some(sz)
+    } else {
+        None
+    }
+}
+
+fn find_ax_window(info: &WinInfo) -> Option<CfOwned> {
+    if !accessibility_trusted() || info.pid <= 0 {
+        return None;
+    }
+    let app = CfOwned::new(unsafe { AXUIElementCreateApplication(info.pid) })?;
+    unsafe { AXUIElementSetMessagingTimeout(app.as_ptr(), 0.4) };
+    let wins = ax_copy_attr(app.as_ptr(), "AXWindows")?;
+    unsafe {
+        if CFGetTypeID(wins.as_ptr()) != CFArrayGetTypeID() {
+            return None;
+        }
+        let n = CFArrayGetCount(wins.as_ptr());
+        let mut fallback: Option<CfOwned> = None;
+        for i in 0..n {
+            let item = CFArrayGetValueAtIndex(wins.as_ptr(), i);
+            if item.is_null() {
+                continue;
+            }
+            let mut wid: u32 = 0;
+            if _AXUIElementGetWindow(item, &mut wid) == K_AX_ERROR_SUCCESS && wid == info.wid {
+                return retain_cf(item);
+            }
+            if fallback.is_none() {
+                if let (Some(p), Some(s)) = (ax_point(item, "AXPosition"), ax_size(item, "AXSize")) {
+                    let close = (p.x - info.bounds.origin.x).abs() <= 4.0
+                        && (p.y - info.bounds.origin.y).abs() <= 4.0
+                        && (s.width - info.bounds.size.width).abs() <= 4.0
+                        && (s.height - info.bounds.size.height).abs() <= 4.0;
+                    if close {
+                        fallback = retain_cf(item);
+                    }
+                }
+            }
+        }
+        fallback
+    }
+}
+
+/// Read visible text from a macOS window via Accessibility (BFS with a node & char budget).
+pub fn window_text(hwnd: isize, max: usize) -> Option<String> {
+    if !accessibility_trusted() {
+        return None;
+    }
+    let info = find_info(hwnd, true).or_else(|| find_info(hwnd, false))?;
+    let win = find_ax_window(&info)?;
+
+    const MAX_NODES: usize = 600;
+    const MAX_DEPTH: usize = 18;
+    const MAX_CHILDREN: usize = 80;
+
+    let mut out = String::new();
+    let mut last_piece = String::new();
+    let mut queue: VecDeque<(CfOwned, usize)> = VecDeque::new();
+    queue.push_back((win, 0));
+    let mut visited = 0usize;
+
+    while let Some((el, depth)) = queue.pop_front() {
+        if visited >= MAX_NODES || out.len() >= max {
+            break;
+        }
+        visited += 1;
+
+        let role = ax_string(el.as_ptr(), "AXRole").unwrap_or_default();
+        let text_role = matches!(
+            role.as_str(),
+            "AXStaticText"
+                | "AXTextArea"
+                | "AXTextField"
+                | "AXWebArea"
+                | "AXHeading"
+                | "AXLink"
+                | "AXCell"
+                | "AXButton"
+                | "AXMenuItem"
+                | "AXDocument"
+        );
+        if text_role {
+            for attr in ["AXValue", "AXTitle", "AXDescription"] {
+                if let Some(s) = ax_string(el.as_ptr(), attr) {
+                    let trimmed = s.trim();
+                    if !trimmed.is_empty() && trimmed != last_piece {
+                        out.push_str(trimmed);
+                        out.push('\n');
+                        last_piece.clear();
+                        last_piece.push_str(trimmed);
+                        if out.len() >= max {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if depth >= MAX_DEPTH || out.len() >= max {
+            continue;
+        }
+
+        let children = ax_copy_attr(el.as_ptr(), "AXVisibleChildren")
+            .or_else(|| ax_copy_attr(el.as_ptr(), "AXChildren"));
+        if let Some(arr) = children {
+            unsafe {
+                if CFGetTypeID(arr.as_ptr()) == CFArrayGetTypeID() {
+                    let count = (CFArrayGetCount(arr.as_ptr()).max(0) as usize).min(MAX_CHILDREN);
+                    for i in 0..count {
+                        let child = CFArrayGetValueAtIndex(arr.as_ptr(), i as CFIndex);
+                        if let Some(owned) = retain_cf(child) {
+                            queue.push_back((owned, depth + 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let cleaned = crate::winctx::tidy_text(&out, max);
+    if cleaned.is_empty() { None } else { Some(cleaned) }
+}
+
+/// Read the active URL from a browser window on macOS via Accessibility.
+pub fn browser_url_of(hwnd: isize) -> Option<String> {
+    if !accessibility_trusted() {
+        return None;
+    }
+    let info = find_info(hwnd, true).or_else(|| find_info(hwnd, false))?;
+    if !crate::winctx::is_browser(&info.owner) {
+        return None;
+    }
+    let win = find_ax_window(&info)?;
+
+    let mut queue: VecDeque<(CfOwned, usize)> = VecDeque::new();
+    queue.push_back((win, 0));
+    let mut visited = 0usize;
+
+    while let Some((el, depth)) = queue.pop_front() {
+        if visited >= 140 {
+            break;
+        }
+        visited += 1;
+
+        let role = ax_string(el.as_ptr(), "AXRole").unwrap_or_default();
+        if role == "AXWebArea" {
+            if let Some(url) = ax_string(el.as_ptr(), "AXURL") {
+                let u = url.trim().to_string();
+                if u.starts_with("http://") || u.starts_with("https://") {
+                    return Some(u);
+                }
+            }
+        } else if role == "AXTextField" || role == "AXComboBox" {
+            let desc = ax_string(el.as_ptr(), "AXDescription").unwrap_or_default().to_ascii_lowercase();
+            let title = ax_string(el.as_ptr(), "AXTitle").unwrap_or_default().to_ascii_lowercase();
+            if desc.contains("address") || desc.contains("url") || desc.contains("location") || title.contains("address") {
+                if let Some(val) = ax_string(el.as_ptr(), "AXValue") {
+                    let v = val.trim();
+                    if !v.is_empty() && !v.contains(' ') && (v.contains('.') || v.starts_with("http")) {
+                        return Some(if v.starts_with("http://") || v.starts_with("https://") {
+                            v.to_string()
+                        } else {
+                            format!("https://{v}")
+                        });
+                    }
+                }
+            }
+        }
+
+        if depth >= 10 {
+            continue;
+        }
+        if let Some(arr) = ax_copy_attr(el.as_ptr(), "AXChildren") {
+            unsafe {
+                if CFGetTypeID(arr.as_ptr()) == CFArrayGetTypeID() {
+                    let count = (CFArrayGetCount(arr.as_ptr()).max(0) as usize).min(40);
+                    for i in 0..count {
+                        let child = CFArrayGetValueAtIndex(arr.as_ptr(), i as CFIndex);
+                        if let Some(owned) = retain_cf(child) {
+                            queue.push_back((owned, depth + 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+// ---- Window & region capture (screencapture) ----
+
+pub fn shoot(hwnd: isize) -> Result<crate::winctx::WindowShot, String> {
+    if hwnd <= 0 || !alive(hwnd) {
+        return Err(crate::winctx::NO_WINDOW.to_string());
+    }
+    let wid = hwnd as u32;
+    let tmp = std::env::temp_dir().join(format!("sidekix-shot-{}-{}.png", std::process::id(), wid));
+    let status = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-l", &wid.to_string(), "-x", "-o"])
+        .arg(&tmp)
+        .status()
+        .map_err(|err| format!("Could not run screencapture: {err}"))?;
+    if !status.success() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("Could not capture that window. Check Screen Recording permission for Sidekix in System Settings > Privacy & Security.".into());
+    }
+    let img = image::open(&tmp)
+        .map(|i| i.to_rgba8())
+        .map_err(|err| format!("Could not read window capture: {err}"));
+    let _ = std::fs::remove_file(&tmp);
+    let rgba = img?;
+    let (data_url, width, height) = crate::winctx::encode_jpeg(rgba)?;
+    let (title, process) = describe(hwnd);
+    let url = browser_url_of(hwnd);
+    Ok(crate::winctx::WindowShot {
+        data_url,
+        title,
+        process,
+        url,
+        width,
+        height,
+    })
+}
+
+pub fn capture_area(l: i32, t: i32, r: i32, b: i32) -> Result<image::RgbaImage, String> {
+    let s = main_scale().max(1.0);
+    let lx = (l as f64 / s).floor() as i32;
+    let ly = (t as f64 / s).floor() as i32;
+    let lw = (((r - l).max(1) as f64) / s).ceil() as i32;
+    let lh = (((b - t).max(1) as f64) / s).ceil() as i32;
+    let rect_arg = format!("{lx},{ly},{lw},{lh}");
+    let tmp = std::env::temp_dir().join(format!("sidekix-area-{}.png", std::process::id()));
+    let status = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-R", &rect_arg, "-x"])
+        .arg(&tmp)
+        .status()
+        .map_err(|err| format!("Could not run screencapture: {err}"))?;
+    if !status.success() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("Could not capture that area. Check Screen Recording permission for Sidekix.".into());
+    }
+    let img = image::open(&tmp)
+        .map(|i| i.to_rgba8())
+        .map_err(|err| format!("Could not read area capture: {err}"));
+    let _ = std::fs::remove_file(&tmp);
+    img
+}
+
+// ---- Input / display helpers ----
+
+pub fn cursor() -> Option<(i32, i32)> {
+    let pt = unsafe {
+        let ev = CGEventCreate(std::ptr::null());
+        if ev.is_null() {
+            return None;
+        }
+        let p = CGEventGetLocation(ev);
+        CFRelease(ev);
+        p
+    };
+    let s = main_scale();
+    Some(((pt.x * s).round() as i32, (pt.y * s).round() as i32))
+}
+
+pub fn shift_or_ctrl() -> bool {
+    let flags = unsafe { CGEventSourceFlagsState(K_CG_EVENT_SOURCE_COMBINED) };
+    flags & (K_CG_EVENT_FLAG_SHIFT | K_CG_EVENT_FLAG_CONTROL) != 0
+}
+
+pub fn work_area_top() -> i32 {
+    (28.0 * main_scale()).round() as i32
+}
+
+fn left_mouse_down() -> bool {
+    unsafe {
+        let class = objc_getClass(c"NSEvent".as_ptr());
+        if class.is_null() {
+            return false;
+        }
+        let selector = sel_registerName(c"pressedMouseButtons".as_ptr());
+        let send: unsafe extern "C" fn(*mut c_void, *mut c_void) -> usize =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        send(class, selector) & 1 != 0
+    }
+}
+
+// ---- Meld overlay NSWindow configuration & atomic frame ----
+
+/// Put the meld overlay at NSWindowLevel 2 (above normal app windows at 0, below the companion
+/// head at NSFloatingWindowLevel 3), click-through, non-cycling. Must run on the main thread.
+pub fn configure_meld_window(ns_window: usize) {
+    if ns_window == 0 {
+        return;
+    }
+    unsafe {
+        let win = ns_window as *mut c_void;
+
+        let sel_level = sel_registerName(c"setLevel:".as_ptr());
+        let send_level: unsafe extern "C" fn(*mut c_void, *mut c_void, isize) =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        send_level(win, sel_level, 2);
+
+        let sel_ignore = sel_registerName(c"setIgnoresMouseEvents:".as_ptr());
+        let send_bool: unsafe extern "C" fn(*mut c_void, *mut c_void, bool) =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        send_bool(win, sel_ignore, true);
+
+        let sel_shadow = sel_registerName(c"setHasShadow:".as_ptr());
+        send_bool(win, sel_shadow, false);
+
+        // NSWindowCollectionBehaviorIgnoresCycle (1<<6) | NSWindowCollectionBehaviorFullScreenAuxiliary (1<<8)
+        let sel_beh = sel_registerName(c"setCollectionBehavior:".as_ptr());
+        let send_usize: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        send_usize(win, sel_beh, (1 << 6) | (1 << 8));
+    }
+}
+
+/// Set the meld overlay's NSWindow frame atomically in one main-thread call.
+pub fn set_meld_frame(ns_window: usize, l: i32, t: i32, r: i32, b: i32, scale: f64) {
+    if ns_window == 0 || scale <= 0.0 {
+        return;
+    }
+    let lx = l as f64 / scale;
+    let ly = t as f64 / scale;
+    let lw = ((r - l).max(1) as f64) / scale;
+    let lh = ((b - t).max(1) as f64) / scale;
+    unsafe {
+        let screen_h = CGDisplayBounds(CGMainDisplayID()).size.height;
+        let frame = NSRect {
+            x: lx,
+            y: screen_h - (ly + lh),
+            w: lw,
+            h: lh,
+        };
+        let selector = sel_registerName(c"setFrame:display:".as_ptr());
+        let send: unsafe extern "C" fn(*mut c_void, *mut c_void, NSRect, bool) =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        send(ns_window as *mut c_void, selector, frame, true);
+    }
+}
+
+/// True if another unrelated normal app window sits in front of anchor and covers most of it.
+pub fn is_occluded(anchor: isize, stack: &[isize]) -> bool {
+    let my_pid = std::process::id() as i32;
+    let anchor_wid = anchor as u32;
+    let windows = list_windows(true);
+    let Some(anchor_info) = windows.iter().find(|w| w.wid == anchor_wid) else {
+        return true;
+    };
+    let a = anchor_info.bounds;
+    let a_area = (a.size.width * a.size.height).max(1.0);
+    for w in &windows {
+        if w.wid == anchor_wid {
+            return false;
+        }
+        if !is_usable_info(w, my_pid) || stack.contains(&(w.wid as isize)) {
+            continue;
+        }
+        let b = w.bounds;
+        let ix = ((a.origin.x + a.size.width).min(b.origin.x + b.size.width) - a.origin.x.max(b.origin.x)).max(0.0);
+        let iy = ((a.origin.y + a.size.height).min(b.origin.y + b.size.height) - a.origin.y.max(b.origin.y)).max(0.0);
+        if (ix * iy) / a_area >= 0.65 {
+            return true;
+        }
+    }
+    false
+}
+
+// ---- Stacking: move/resize & raise via AXUIElement ----
+
+pub fn place_window(hwnd: isize, l: i32, t: i32, r: i32, b: i32) {
+    if !accessibility_trusted() {
+        return;
+    }
+    let Some(info) = find_info(hwnd, true).or_else(|| find_info(hwnd, false)) else { return };
+    let Some(win) = find_ax_window(&info) else { return };
+    let s = main_scale().max(1.0);
+    let pt = CGPoint { x: l as f64 / s, y: t as f64 / s };
+    let sz = CGSize {
+        width: ((r - l).max(100) as f64) / s,
+        height: ((b - t).max(80) as f64) / s,
+    };
+    unsafe {
+        if let (Some(k_pos), Some(v_pos)) = (
+            cf_str("AXPosition"),
+            CfOwned::new(AXValueCreate(K_AX_VALUE_CGPOINT, &pt as *const CGPoint as *const c_void)),
+        ) {
+            let _ = AXUIElementSetAttributeValue(win.as_ptr(), k_pos.as_ptr(), v_pos.as_ptr());
+        }
+        if let (Some(k_sz), Some(v_sz)) = (
+            cf_str("AXSize"),
+            CfOwned::new(AXValueCreate(K_AX_VALUE_CGSIZE, &sz as *const CGSize as *const c_void)),
+        ) {
+            let _ = AXUIElementSetAttributeValue(win.as_ptr(), k_sz.as_ptr(), v_sz.as_ptr());
+        }
+    }
+}
+
+pub fn raise_window(hwnd: isize) {
+    if !accessibility_trusted() {
+        return;
+    }
+    let Some(info) = find_info(hwnd, true).or_else(|| find_info(hwnd, false)) else { return };
+    let Some(win) = find_ax_window(&info) else { return };
+    if let Some(action) = cf_str("AXRaise") {
+        unsafe {
+            let _ = AXUIElementPerformAction(win.as_ptr(), action.as_ptr());
+        }
+    }
+}
+
+// ---- Drag detection for stacking (polled only while melded) ----
+
+pub enum MoveEvent {
+    Moving(isize),
+    Ended(isize),
+}
+
+struct MoveWatch {
+    last: Vec<(isize, (i32, i32, i32, i32))>,
+    moving: isize,
+    still: u32,
+    stacked: Vec<isize>,
+}
+
+static WATCH: Mutex<MoveWatch> = Mutex::new(MoveWatch {
+    last: Vec::new(),
+    moving: 0,
+    still: 0,
+    stacked: Vec::new(),
+});
+
+pub fn moving() -> isize {
+    WATCH.lock().map(|w| w.moving).unwrap_or(0)
+}
+
+pub fn set_stacked(list: Vec<isize>) {
+    if let Ok(mut w) = WATCH.lock() {
+        w.stacked = list;
+    }
+}
+
+/// Polled about every 50 ms while a companion is melded. Watches for another window being
+/// dragged by the user and dropped onto (or dragged out of) the melded stack.
+pub fn poll_moves(anchor: isize) -> Vec<MoveEvent> {
+    let Ok(mut watch) = WATCH.lock() else { return Vec::new() };
+    let mut events = Vec::new();
+    if anchor == 0 {
+        watch.moving = 0;
+        watch.still = 0;
+        watch.last.clear();
+        return events;
+    }
+
+    let now = app_windows();
+    let down = left_mouse_down();
+
+    if watch.moving == 0 {
+        let front = now.first().map(|(h, _)| *h).unwrap_or(0);
+        for (h, rect) in &now {
+            if *h == anchor {
+                continue;
+            }
+            let Some((_, before)) = watch.last.iter().find(|(o, _)| o == h) else { continue };
+            let same_size = (before.2 - before.0) == (rect.2 - rect.0)
+                && (before.3 - before.1) == (rect.3 - rect.1);
+            if before != rect && same_size && (down || *h == front || watch.stacked.contains(h)) {
+                watch.moving = *h;
+                watch.still = 0;
+                events.push(MoveEvent::Moving(*h));
+                break;
+            }
+        }
+    } else {
+        let m = watch.moving;
+        let before = watch.last.iter().find(|(h, _)| *h == m).map(|(_, r)| *r);
+        let rect = now.iter().find(|(h, _)| *h == m).map(|(_, r)| *r);
+        if rect.is_none() {
+            watch.moving = 0;
+            watch.still = 0;
+        } else if !down {
+            watch.moving = 0;
+            watch.still = 0;
+            events.push(MoveEvent::Ended(m));
+        } else if before == rect {
+            watch.still += 1;
+            if watch.still >= 12 {
+                watch.moving = 0;
+                watch.still = 0;
+                events.push(MoveEvent::Ended(m));
+            }
+        } else {
+            watch.still = 0;
+            events.push(MoveEvent::Moving(m));
+        }
+    }
+
+    watch.last = now;
+    events
+}
