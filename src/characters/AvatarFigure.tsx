@@ -14,9 +14,7 @@ import { entryFor, type Character, type StateName } from "./registry";
 /** Must match layout.rs / companion.ts: the window width and where the feet rest in it. */
 const WINDOW = 192;
 const FOOT = 158;
-/** Idle: freeze the pose this long after the last request, and wake it this often. */
-const SETTLE_MS = 5000;
-const WAKE_EVERY_MS = 22000;
+
 
 /** Sidekix state to avatar state (Avatar Lab's shared catalogue). A manifest can override one. */
 const AVATAR_STATE: Record<StateName, string> = {
@@ -28,10 +26,6 @@ const AVATAR_STATE: Record<StateName, string> = {
   walking: "idle",
   sitting: "idle",
 };
-
-function resting(state: StateName) {
-  return state === "idle" || state === "startup" || state === "walking" || state === "sitting";
-}
 
 export function AvatarFigure({
   character,
@@ -68,7 +62,7 @@ export function AvatarFigure({
       size,
       ariaLabel: character.name,
       paused: !running,
-      settleAfterMs: resting(state) ? SETTLE_MS : 0,
+      settleAfterMs: 0,
     });
     avatar.current = a;
     prev.current = state;
@@ -85,7 +79,7 @@ export function AvatarFigure({
     if (!a) return;
     const before = prev.current;
     prev.current = state;
-    a.setSettleAfterMs(resting(state) && !error ? SETTLE_MS : 0);
+    a.setSettleAfterMs(0);
     a.setState(target(state, error, before));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, error]);
@@ -97,13 +91,6 @@ export function AvatarFigure({
     if (running) a.resume();
     else a.pause();
   }, [running]);
-
-  // While resting, wake the avatar briefly now and then so it blinks and looks around.
-  useEffect(() => {
-    if (!running || !resting(state)) return;
-    const timer = window.setInterval(() => avatar.current?.setState("idle"), WAKE_EVERY_MS);
-    return () => window.clearInterval(timer);
-  }, [running, state]);
 
   return (
     <div

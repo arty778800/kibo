@@ -216,7 +216,10 @@ export function FluffyFigure({
       if (!running || !ready) return;
       freeze(false);
       // The ball rolls and pulses the whole time it is shown.
-      if (ms > 0 && !balled) settleTimer = window.setTimeout(() => freeze(true), ms);
+      // Idle companions stay gently alive (breathing, blinks, glances) instead of freezing on a
+      // still frame between occasional wake-ups. The loop is still stopped while paused
+      // (hidden, fullscreen app, reduced motion), and the frame ceiling caps idle frames.
+      void ms;
     };
     const later = (fn: () => void, ms: number) => {
       const t = window.setTimeout(fn, ms);
