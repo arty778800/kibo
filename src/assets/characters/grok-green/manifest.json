@@ -1,0 +1,17 @@
+{
+  "id": "grok-green",
+  "name": "Grok Bot Green",
+  "type": "avatar",
+  "description": "A emerald green cloud Grok Bot with dark tilted eyes. It reacts to listening, thinking and talking.",
+  "credits": "Avatar Lab (avatars.bible-strong.app) by Stéphane Montlouis-Calixte. Renderer @bible-strong/avatar-web is MIT.",
+  "avatar": "grok-green.avatar.json",
+  "avatarSize": 120,
+  "footY": 0.845,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {},
+    "thinking": {},
+    "talking": {}
+  }
+}

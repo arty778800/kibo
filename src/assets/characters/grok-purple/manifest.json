@@ -1,0 +1,17 @@
+{
+  "id": "grok-purple",
+  "name": "Grok Bot Purple",
+  "type": "avatar",
+  "description": "A vibrant purple rounded heart blob Grok Bot with dark tilted eyes. It reacts to listening, thinking and talking.",
+  "credits": "Avatar Lab (avatars.bible-strong.app) by Stéphane Montlouis-Calixte. Renderer @bible-strong/avatar-web is MIT.",
+  "avatar": "grok-purple.avatar.json",
+  "avatarSize": 120,
+  "footY": 0.862,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {},
+    "thinking": {},
+    "talking": {}
+  }
+}

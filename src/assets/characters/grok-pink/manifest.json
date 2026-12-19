@@ -1,0 +1,17 @@
+{
+  "id": "grok-pink",
+  "name": "Grok Bot Pink",
+  "type": "avatar",
+  "description": "A hot pink starburst Grok Bot with dark tilted eyes. It reacts to listening, thinking and talking.",
+  "credits": "Avatar Lab (avatars.bible-strong.app) by Stéphane Montlouis-Calixte. Renderer @bible-strong/avatar-web is MIT.",
+  "avatar": "grok-pink.avatar.json",
+  "avatarSize": 120,
+  "footY": 0.892,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {},
+    "thinking": {},
+    "talking": {}
+  }
+}

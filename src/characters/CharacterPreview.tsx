@@ -13,6 +13,7 @@ import { createFluffy } from "./fur/renderer";
 import { Fabric } from "./tension/fabric";
 import { TENSION_MIX } from "./TensionFigure";
 import type { Character } from "./registry";
+import { GROK_BOT_SHAPES, watchGrokBotShape } from "./grokBotShapes";
 
 const stills = new Map<string, Promise<string | null>>();
 
@@ -175,7 +176,12 @@ function AvatarStill({ character, size }: { character: Character; size: number }
       ariaLabel: character.name,
       paused: true,
     });
-    return () => a.destroy();
+    const shape = GROK_BOT_SHAPES[character.id];
+    const stopShape = shape ? watchGrokBotShape(el, shape) : null;
+    return () => {
+      stopShape?.();
+      a.destroy();
+    };
   }, [character, size]);
   return <div ref={host} style={{ width: size, height: size }} />;
 }

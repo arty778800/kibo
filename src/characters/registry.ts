@@ -131,6 +131,12 @@ function folderOf(path: string) {
 const PICKER_ORDER = [
   "art",
   "grok-bot",
+  "grok-green",
+  "grok-orange",
+  "grok-white",
+  "grok-pink",
+  "grok-blue",
+  "grok-purple",
   "tama",
   "ditto",
   "droid",

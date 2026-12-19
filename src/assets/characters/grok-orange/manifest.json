@@ -1,0 +1,17 @@
+{
+  "id": "grok-orange",
+  "name": "Grok Bot Orange",
+  "type": "avatar",
+  "description": "A warm orange rounded triangle Grok Bot with dark tilted eyes. It reacts to listening, thinking and talking.",
+  "credits": "Avatar Lab (avatars.bible-strong.app) by Stéphane Montlouis-Calixte. Renderer @bible-strong/avatar-web is MIT.",
+  "avatar": "grok-orange.avatar.json",
+  "avatarSize": 120,
+  "footY": 0.902,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {},
+    "thinking": {},
+    "talking": {}
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": "grok-blue",
+  "name": "Grok Bot Blue",
+  "type": "avatar",
+  "description": "A bright blue tilted rounded square Grok Bot with dark tilted eyes. It reacts to listening, thinking and talking.",
+  "credits": "Avatar Lab (avatars.bible-strong.app) by Stéphane Montlouis-Calixte. Renderer @bible-strong/avatar-web is MIT.",
+  "avatar": "grok-blue.avatar.json",
+  "avatarSize": 120,
+  "footY": 0.862,
+  "states": {
+    "startup": {},
+    "idle": {},
+    "listening": {},
+    "thinking": {},
+    "talking": {}
+  }
+}

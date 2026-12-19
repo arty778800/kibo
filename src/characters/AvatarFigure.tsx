@@ -10,6 +10,7 @@
 import { useEffect, useRef } from "react";
 import { createAvatar, type AvatarController } from "@bible-strong/avatar-web";
 import { entryFor, type Character, type StateName } from "./registry";
+import { GROK_BOT_SHAPES, watchGrokBotShape } from "./grokBotShapes";
 
 /** Must match layout.rs / companion.ts: the window width and where the feet rest in it. */
 const WINDOW = 192;
@@ -66,7 +67,11 @@ export function AvatarFigure({
     });
     avatar.current = a;
     prev.current = state;
+    // Coloured Grok Bot models: swap the round head for the model's silhouette.
+    const shape = GROK_BOT_SHAPES[character.id];
+    const stopShape = shape ? watchGrokBotShape(el, shape) : null;
     return () => {
+      stopShape?.();
       a.destroy();
       avatar.current = null;
     };

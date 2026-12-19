@@ -62,6 +62,12 @@ export interface MeldPalette {
 const MELD_PALETTES: Record<string, MeldPalette> = {
   art: { body: "#1b2254", hi: "#6f7fe0", glow: "rgba(95, 242, 216, 0.55)" },
   "grok-bot": { body: "#0b0b10", hi: "#5a5a6e", glow: "rgba(220, 225, 255, 0.35)" },
+  "grok-green": { body: "#3f9a5c", hi: "#8fd9a5", glow: "rgba(89, 190, 119, 0.55)" },
+  "grok-orange": { body: "#c47c26", hi: "#f6c27f", glow: "rgba(233, 153, 58, 0.55)" },
+  "grok-white": { body: "#d9d9de", hi: "#ffffff", glow: "rgba(255, 255, 255, 0.5)" },
+  "grok-pink": { body: "#c43a7c", hi: "#f59ac6", glow: "rgba(231, 72, 151, 0.55)" },
+  "grok-blue": { body: "#2f66c4", hi: "#8fb4f8", glow: "rgba(66, 133, 244, 0.55)" },
+  "grok-purple": { body: "#6b43c9", hi: "#bda4f8", glow: "rgba(137, 93, 243, 0.55)" },
   tama: { body: "#b9773f", hi: "#f3c995", glow: "rgba(255, 196, 120, 0.5)" },
   ditto: { body: "#7d4fd0", hi: "#c9a8ff", glow: "rgba(190, 140, 255, 0.55)" },
   droid: { body: "#4f5868", hi: "#b5c0d0", glow: "rgba(130, 200, 255, 0.5)" },
