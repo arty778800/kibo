@@ -271,7 +271,12 @@ fn escape_down() -> bool {
     unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn escape_down() -> bool {
+    crate::macos_win::escape_down()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn escape_down() -> bool {
     false
 }

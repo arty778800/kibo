@@ -120,6 +120,33 @@ unsafe extern "C" {
     unsafe fn CGEventCreate(source: *const c_void) -> *mut c_void;
     unsafe fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
     unsafe fn CGEventSourceFlagsState(state_id: i32) -> u64;
+    unsafe fn CGEventSourceKeyState(state_id: i32, key: u16) -> u8;
+    unsafe fn CGWarpMouseCursorPosition(pos: CGPoint) -> i32;
+    unsafe fn CGEventCreateMouseEvent(
+        source: *const c_void,
+        mouse_type: u32,
+        mouse_cursor_pos: CGPoint,
+        mouse_button: u32,
+    ) -> *mut c_void;
+    unsafe fn CGEventCreateScrollWheelEvent(
+        source: *const c_void,
+        units: u32,
+        wheel_count: u32,
+        ...
+    ) -> *mut c_void;
+    unsafe fn CGEventCreateKeyboardEvent(
+        source: *const c_void,
+        virtual_key: u16,
+        key_down: bool,
+    ) -> *mut c_void;
+    unsafe fn CGEventKeyboardSetUnicodeString(
+        event: *mut c_void,
+        string_length: usize,
+        unicode_string: *const u16,
+    );
+    unsafe fn CGEventSetFlags(event: *mut c_void, flags: u64);
+    unsafe fn CGEventSetIntegerValueField(event: *mut c_void, field: u32, value: i64);
+    unsafe fn CGEventPost(tap: u32, event: *mut c_void);
 }
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -1083,4 +1110,406 @@ pub fn poll_moves(anchor: isize) -> Vec<MoveEvent> {
 
     watch.last = now;
     events
+}
+
+
+// ---- Phase 2: Window control & CGEvent input primitives ----
+
+const K_CG_HID_EVENT_TAP: u32 = 0;
+const K_CG_EVENT_LEFT_MOUSE_DOWN: u32 = 1;
+const K_CG_EVENT_LEFT_MOUSE_UP: u32 = 2;
+const K_CG_EVENT_RIGHT_MOUSE_DOWN: u32 = 3;
+const K_CG_EVENT_RIGHT_MOUSE_UP: u32 = 4;
+const K_CG_EVENT_MOUSE_MOVED: u32 = 5;
+const K_CG_EVENT_LEFT_MOUSE_DRAGGED: u32 = 6;
+const K_CG_EVENT_OTHER_MOUSE_DOWN: u32 = 25;
+const K_CG_EVENT_OTHER_MOUSE_UP: u32 = 26;
+const K_CG_MOUSE_EVENT_CLICK_STATE: u32 = 1;
+const K_CG_SCROLL_EVENT_UNIT_LINE: u32 = 1;
+
+const K_CG_EVENT_FLAG_ALTERNATE: u64 = 0x0008_0000;
+const K_CG_EVENT_FLAG_COMMAND: u64 = 0x0010_0000;
+
+static INPUT_LEFT_DOWN: AtomicBool = AtomicBool::new(false);
+static INPUT_MOD_FLAGS: AtomicU64 = AtomicU64::new(0);
+static LAST_CLICK: Mutex<Option<(Instant, f64, f64, i64)>> = Mutex::new(None);
+
+fn is_meld_overlay(w: &WinInfo, my_pid: i32) -> bool {
+    w.pid == my_pid && w.name == "Sidekix meld"
+}
+
+/// True if this CGWindowID belongs to Sidekix's own process.
+pub fn is_ours(raw: isize) -> bool {
+    if raw <= 0 {
+        return false;
+    }
+    let my_pid = std::process::id() as i32;
+    find_info(raw, true)
+        .or_else(|| find_info(raw, false))
+        .map(|w| w.pid == my_pid)
+        .unwrap_or(false)
+}
+
+/// Frontmost visible non-meld window (including Sidekix's own non-meld windows like approval cards).
+pub fn front_window_id() -> isize {
+    let my_pid = std::process::id() as i32;
+    for w in list_windows(true) {
+        if w.wid == 0 || w.alpha <= 0.01 || is_shell_owner(&w.owner) || is_meld_overlay(&w, my_pid) {
+            continue;
+        }
+        if w.pid == my_pid && w.bounds.size.width >= 60.0 && w.bounds.size.height >= 40.0 {
+            return w.wid as isize;
+        }
+        if is_usable_info(&w, my_pid) {
+            return w.wid as isize;
+        }
+    }
+    0
+}
+
+/// Frontmost visible non-meld window info for dialogs.rs: (hwnd, title, process, ours).
+pub fn front_window_info() -> Option<(isize, String, String, bool)> {
+    let my_pid = std::process::id() as i32;
+    for w in list_windows(true) {
+        if w.wid == 0 || w.alpha <= 0.01 || is_shell_owner(&w.owner) || is_meld_overlay(&w, my_pid) {
+            continue;
+        }
+        if w.pid == my_pid && w.bounds.size.width >= 60.0 && w.bounds.size.height >= 40.0 {
+            let t = if !w.name.trim().is_empty() { w.name } else { w.owner.clone() };
+            return Some((w.wid as isize, t, w.owner, true));
+        }
+        if is_usable_info(&w, my_pid) {
+            let (t, p) = describe(w.wid as isize);
+            return Some((w.wid as isize, t, p, false));
+        }
+    }
+    None
+}
+
+/// Frontmost visible non-meld window covering physical pixel (px, py).
+/// Returns Sidekix's own non-meld window if it covers that point so engage never clicks Sidekix.
+pub fn window_at_point(px: i32, py: i32) -> isize {
+    let my_pid = std::process::id() as i32;
+    let s = main_scale().max(1.0);
+    let lx = px as f64 / s;
+    let ly = py as f64 / s;
+    for w in list_windows(true) {
+        if w.wid == 0 || w.alpha <= 0.01 || is_shell_owner(&w.owner) || is_meld_overlay(&w, my_pid) {
+            continue;
+        }
+        let b = w.bounds;
+        let inside = lx >= b.origin.x
+            && lx < b.origin.x + b.size.width
+            && ly >= b.origin.y
+            && ly < b.origin.y + b.size.height;
+        if !inside {
+            continue;
+        }
+        if w.pid == my_pid {
+            // Ignore the tiny companion orb when checking whether a non-meld Sidekix window blocks
+            // a click, unless it's actually covering the point (which it does — better safe!).
+            return w.wid as isize;
+        }
+        if is_usable_info(&w, my_pid) {
+            return w.wid as isize;
+        }
+    }
+    0
+}
+
+/// Bring a window (and its owning macOS app) to the front for input.
+pub fn focus_window(hwnd: isize) -> bool {
+    let Some(info) = find_info(hwnd, true).or_else(|| find_info(hwnd, false)) else {
+        return false;
+    };
+    // Activate owning NSRunningApplication with NSApplicationActivateIgnoringOtherApps (1 << 1).
+    unsafe {
+        let cls = objc_getClass(c"NSRunningApplication".as_ptr());
+        if !cls.is_null() {
+            let sel_with_pid = sel_registerName(c"runningApplicationWithProcessIdentifier:".as_ptr());
+            let get_app: unsafe extern "C" fn(*mut c_void, *mut c_void, i32) -> *mut c_void =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            let app = get_app(cls, sel_with_pid, info.pid);
+            if !app.is_null() {
+                let sel_act = sel_registerName(c"activateWithOptions:".as_ptr());
+                let activate: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) -> bool =
+                    std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+                let _ = activate(app, sel_act, 1 << 1);
+            }
+        }
+    }
+    raise_window(hwnd);
+    std::thread::sleep(Duration::from_millis(80));
+    let front = front_window_id();
+    if front == hwnd {
+        return true;
+    }
+    // Check if the same PID is now frontmost (some multi-window apps take an extra frame).
+    if let Some(finfo) = find_info(front, true) {
+        if finfo.pid == info.pid {
+            raise_window(hwnd);
+            std::thread::sleep(Duration::from_millis(30));
+            return front_window_id() == hwnd || finfo.pid == info.pid;
+        }
+    }
+    false
+}
+
+fn current_cursor_logical() -> CGPoint {
+    unsafe {
+        let ev = CGEventCreate(std::ptr::null());
+        if ev.is_null() {
+            return CGPoint::default();
+        }
+        let p = CGEventGetLocation(ev);
+        CFRelease(ev);
+        p
+    }
+}
+
+pub fn set_cursor(px: i32, py: i32) {
+    let s = main_scale().max(1.0);
+    let pt = CGPoint { x: px as f64 / s, y: py as f64 / s };
+    let ev_type = if INPUT_LEFT_DOWN.load(Ordering::Relaxed) {
+        K_CG_EVENT_LEFT_MOUSE_DRAGGED
+    } else {
+        K_CG_EVENT_MOUSE_MOVED
+    };
+    unsafe {
+        let _ = CGWarpMouseCursorPosition(pt);
+        if let Some(ev) = CfOwned::new(CGEventCreateMouseEvent(std::ptr::null(), ev_type, pt, 0)) {
+            CGEventPost(K_CG_HID_EVENT_TAP, ev.as_ptr() as *mut c_void);
+        }
+    }
+}
+
+/// button: 0 = Left, 1 = Right, 2 = Middle.
+pub fn mouse_button(button: u8, down: bool) {
+    let pt = current_cursor_logical();
+    if button == 0 {
+        INPUT_LEFT_DOWN.store(down, Ordering::Relaxed);
+    }
+    let (ev_type, cg_btn) = match (button, down) {
+        (0, true) => (K_CG_EVENT_LEFT_MOUSE_DOWN, 0u32),
+        (0, false) => (K_CG_EVENT_LEFT_MOUSE_UP, 0u32),
+        (1, true) => (K_CG_EVENT_RIGHT_MOUSE_DOWN, 1u32),
+        (1, false) => (K_CG_EVENT_RIGHT_MOUSE_UP, 1u32),
+        (_, true) => (K_CG_EVENT_OTHER_MOUSE_DOWN, 2u32),
+        (_, false) => (K_CG_EVENT_OTHER_MOUSE_UP, 2u32),
+    };
+    // Track click count for double-click on left button.
+    let click_state: i64 = if button == 0 {
+        let mut guard = LAST_CLICK.lock().unwrap();
+        if down {
+            let now = Instant::now();
+            let count = match *guard {
+                Some((t, lx, ly, prev))
+                    if now.duration_since(t) < Duration::from_millis(350)
+                        && (lx - pt.x).abs() <= 4.0
+                        && (ly - pt.y).abs() <= 4.0 =>
+                {
+                    (prev + 1).min(3)
+                }
+                _ => 1,
+            };
+            *guard = Some((now, pt.x, pt.y, count));
+            count
+        } else {
+            guard.map(|(_, _, _, c)| c).unwrap_or(1)
+        }
+    } else {
+        1
+    };
+    unsafe {
+        if let Some(ev) = CfOwned::new(CGEventCreateMouseEvent(std::ptr::null(), ev_type, pt, cg_btn)) {
+            CGEventSetIntegerValueField(ev.as_ptr() as *mut c_void, K_CG_MOUSE_EVENT_CLICK_STATE, click_state);
+            let flags = INPUT_MOD_FLAGS.load(Ordering::Relaxed);
+            if flags != 0 {
+                CGEventSetFlags(ev.as_ptr() as *mut c_void, flags);
+            }
+            CGEventPost(K_CG_HID_EVENT_TAP, ev.as_ptr() as *mut c_void);
+        }
+    }
+}
+
+pub fn mouse_wheel(delta: i32) {
+    let lines: i32 = if delta == 0 {
+        0
+    } else {
+        let n = delta / 40;
+        if n == 0 { delta.signum() } else { n.clamp(-10, 10) }
+    };
+    if lines == 0 {
+        return;
+    }
+    unsafe {
+        if let Some(ev) = CfOwned::new(CGEventCreateScrollWheelEvent(
+            std::ptr::null(),
+            K_CG_SCROLL_EVENT_UNIT_LINE,
+            1,
+            lines,
+        )) {
+            CGEventPost(K_CG_HID_EVENT_TAP, ev.as_ptr() as *mut c_void);
+        }
+    }
+}
+
+fn vk_to_mac_keycode(vk: u16) -> Option<u16> {
+    Some(match vk {
+        // Letters A-Z (US ANSI layout CGKeyCodes)
+        0x41 => 0,  // A
+        0x42 => 11, // B
+        0x43 => 8,  // C
+        0x44 => 2,  // D
+        0x45 => 14, // E
+        0x46 => 3,  // F
+        0x47 => 5,  // G
+        0x48 => 4,  // H
+        0x49 => 34, // I
+        0x4A => 38, // J
+        0x4B => 40, // K
+        0x4C => 37, // L
+        0x4D => 46, // M
+        0x4E => 45, // N
+        0x4F => 31, // O
+        0x50 => 35, // P
+        0x51 => 12, // Q
+        0x52 => 15, // R
+        0x53 => 1,  // S
+        0x54 => 17, // T
+        0x55 => 32, // U
+        0x56 => 9,  // V
+        0x57 => 13, // W
+        0x58 => 7,  // X
+        0x59 => 16, // Y
+        0x5A => 6,  // Z
+        // Digits 0-9
+        0x30 => 29, // 0
+        0x31 => 18, // 1
+        0x32 => 19, // 2
+        0x33 => 20, // 3
+        0x34 => 21, // 4
+        0x35 => 23, // 5
+        0x36 => 22, // 6
+        0x37 => 26, // 7
+        0x38 => 28, // 8
+        0x39 => 25, // 9
+        // Control & navigation
+        0x08 => 51,  // Backspace (Delete)
+        0x09 => 48,  // Tab
+        0x0D => 36,  // Return
+        0x1B => 53,  // Escape
+        0x20 => 49,  // Space
+        0x21 => 116, // PageUp
+        0x22 => 121, // PageDown
+        0x23 => 119, // End
+        0x24 => 115, // Home
+        0x25 => 123, // Left
+        0x26 => 126, // Up
+        0x27 => 124, // Right
+        0x28 => 125, // Down
+        0x2E => 117, // Forward Delete
+        // Modifiers
+        0x10 => 56, // Shift
+        0x11 => 59, // Control
+        0x12 => 58, // Option/Alt
+        0x5B => 55, // Command
+        // Function keys F1-F12
+        0x70 => 122, // F1
+        0x71 => 120, // F2
+        0x72 => 99,  // F3
+        0x73 => 118, // F4
+        0x74 => 96,  // F5
+        0x75 => 97,  // F6
+        0x76 => 98,  // F7
+        0x77 => 100, // F8
+        0x78 => 101, // F9
+        0x79 => 109, // F10
+        0x7A => 103, // F11
+        0x7B => 111, // F12
+        // Punctuation
+        0xBA => 41, // ;
+        0xBB => 24, // =
+        0xBC => 43, // ,
+        0xBD => 27, // -
+        0xBE => 47, // .
+        0xBF => 44, // /
+        0xC0 => 50, // grave
+        0xDB => 33, // [
+        0xDC => 42, // backslash
+        0xDD => 30, // ]
+        0xDE => 39, // '
+        _ => return None,
+    })
+}
+
+fn vk_mod_flag(vk: u16) -> u64 {
+    match vk {
+        0x10 => K_CG_EVENT_FLAG_SHIFT,
+        0x11 => K_CG_EVENT_FLAG_CONTROL,
+        0x12 => K_CG_EVENT_FLAG_ALTERNATE,
+        0x5B => K_CG_EVENT_FLAG_COMMAND,
+        _ => 0,
+    }
+}
+
+pub fn send_vk(vk: u16, down: bool) {
+    let mod_bit = vk_mod_flag(vk);
+    if mod_bit != 0 {
+        if down {
+            INPUT_MOD_FLAGS.fetch_or(mod_bit, Ordering::Relaxed);
+        } else {
+            INPUT_MOD_FLAGS.fetch_and(!mod_bit, Ordering::Relaxed);
+        }
+    }
+    let Some(keycode) = vk_to_mac_keycode(vk) else { return };
+    let flags = INPUT_MOD_FLAGS.load(Ordering::Relaxed);
+    unsafe {
+        if let Some(ev) = CfOwned::new(CGEventCreateKeyboardEvent(std::ptr::null(), keycode, down)) {
+            CGEventSetFlags(ev.as_ptr() as *mut c_void, flags);
+            CGEventPost(K_CG_HID_EVENT_TAP, ev.as_ptr() as *mut c_void);
+        }
+    }
+}
+
+pub fn send_unicode(ch: char) {
+    if ch == '\n' || ch == '\r' {
+        send_vk(0x0D, true);
+        send_vk(0x0D, false);
+        return;
+    }
+    let mut buf = [0u16; 2];
+    let slice = ch.encode_utf16(&mut buf);
+    unsafe {
+        if let Some(down) = CfOwned::new(CGEventCreateKeyboardEvent(std::ptr::null(), 0, true)) {
+            CGEventKeyboardSetUnicodeString(down.as_ptr() as *mut c_void, slice.len(), slice.as_ptr());
+            CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr() as *mut c_void);
+        }
+        if let Some(up) = CfOwned::new(CGEventCreateKeyboardEvent(std::ptr::null(), 0, false)) {
+            CGEventKeyboardSetUnicodeString(up.as_ptr() as *mut c_void, slice.len(), slice.as_ptr());
+            CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr() as *mut c_void);
+        }
+    }
+}
+
+pub fn release_all_input() {
+    if INPUT_LEFT_DOWN.swap(false, Ordering::Relaxed) {
+        mouse_button(0, false);
+    }
+    INPUT_MOD_FLAGS.store(0, Ordering::Relaxed);
+    for vk in [0x10u16, 0x11, 0x12, 0x5B] {
+        if let Some(kc) = vk_to_mac_keycode(vk) {
+            unsafe {
+                if let Some(ev) = CfOwned::new(CGEventCreateKeyboardEvent(std::ptr::null(), kc, false)) {
+                    CGEventSetFlags(ev.as_ptr() as *mut c_void, 0);
+                    CGEventPost(K_CG_HID_EVENT_TAP, ev.as_ptr() as *mut c_void);
+                }
+            }
+        }
+    }
+}
+
+/// True while the physical Escape key is held down (kVK_Escape = 53).
+pub fn escape_down() -> bool {
+    unsafe { CGEventSourceKeyState(K_CG_EVENT_SOURCE_COMBINED, 53) != 0 }
 }

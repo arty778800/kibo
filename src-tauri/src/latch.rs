@@ -180,6 +180,24 @@ pub fn meld_current() -> Option<MeldState> {
     MELD.lock().ok().and_then(|guard| guard.clone())
 }
 
+/// Windows in the active melded work area: anchor first (index 0), followed by stacked windows
+/// behind it (indices 1..), filtered to windows that still exist. Empty when not melded.
+pub fn meld_work_area() -> Vec<isize> {
+    let anchor = STATE.lock().map(|st| st.anchor).unwrap_or(0);
+    if anchor == 0 || !winctx::exists(anchor) {
+        return Vec::new();
+    }
+    let mut out = vec![anchor];
+    if let Ok(stack) = STACK.lock() {
+        for &h in stack.iter() {
+            if h != anchor && winctx::exists(h) && !out.contains(&h) {
+                out.push(h);
+            }
+        }
+    }
+    out
+}
+
 fn ensure_meld(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window("meld").is_some() {
         return Ok(());

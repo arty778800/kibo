@@ -188,7 +188,12 @@ pub fn front_window() -> Option<FrontWindow> {
             ours: crate::engage::input_is_ours(raw),
         })
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let (hwnd, title, process, ours) = crate::macos_win::front_window_info()?;
+        Some(FrontWindow { hwnd, title, process, class: String::new(), ours })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
     }
