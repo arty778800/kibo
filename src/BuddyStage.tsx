@@ -67,6 +67,17 @@ export function BuddyStage() {
     void invoke<BuddyInfo | null>("buddy_self")
       .then((info) => setSkin(info?.skin ?? DEFAULT_CHARACTER))
       .catch(() => setSkin(DEFAULT_CHARACTER));
+    // Same slot placement as the main companion's collapsed window (arrange.rs): without it the
+    // slot sits at the default 6 px, which clips big companions at the top and lifts them off the taskbar.
+    const loadLayout = () =>
+      invoke<{ zoom: number; slotTop: number }>("buddy_layout")
+        .then((l) => {
+          const root = document.documentElement.style;
+          root.setProperty("--companion-scale", String(l.zoom));
+          root.setProperty("--lay-slot-top", `${l.slotTop}px`);
+        })
+        .catch(() => undefined);
+    void loadLayout();
     const loadSettings = () =>
       getSettings()
         .then((settings) => {
@@ -80,7 +91,10 @@ export function BuddyStage() {
     const unlisteners = [
       listen<string>("buddy-skin", (event) => setSkin(event.payload)),
       listen<Mood>("crew-mood", (event) => setMood(event.payload)),
-      listen("crew-settings", () => void loadSettings()),
+      listen("crew-settings", () => {
+        void loadSettings();
+        void loadLayout();
+      }),
       listen<string>("presence", (event) => setAway(event.payload === "out")),
     ];
     return () => {

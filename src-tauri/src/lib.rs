@@ -334,6 +334,7 @@ pub fn run() {
             buddies::buddy_spawn_many,
             buddies::buddy_list,
             buddies::buddy_self,
+            buddies::buddy_layout,
             buddies::buddy_set_skin,
             buddies::buddy_dismiss,
             buddies::buddy_dismiss_all,

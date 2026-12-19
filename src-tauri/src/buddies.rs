@@ -14,7 +14,6 @@ pub const PREFIX: &str = "buddy-";
 /// Upper bound on extra companions, so a stuck button cannot open windows forever.
 const MAX_BUDDIES: usize = 24;
 /// Gap between neighbouring crew members along the taskbar, logical px.
-const CREW_GAP: f64 = 8.0;
 
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 /// (label, skin) in spawn order.
@@ -105,59 +104,102 @@ fn crew_area(app: &AppHandle) -> Result<CrewArea, String> {
     })
 }
 
-/// Slots along the bottom edge, alternating left and right of the main companion,
-/// starting on the side with more room. Physical pixels, window top-left.
-fn slot_position(area: &CrewArea, taken: &[(f64, f64)], size: (f64, f64)) -> (i32, i32) {
-    let (w, h) = size;
-    let step = w + CREW_GAP * area.scale;
-    let _ = h;
-    let y = layout::resting_y(area.y as i32, area.h as i32, area.scale) as f64;
-    let fits = |x: f64| x >= area.x - 1.0 && x + w <= area.x + area.w + 1.0;
-    let free = |x: f64| {
-        taken
-            .iter()
-            .all(|(tx, ty)| (tx - x).abs() > step * 0.5 || (ty - y).abs() > h * 0.5)
-    };
-    let left_room = area.main_left - area.x;
-    let right_room = area.x + area.w - area.main_right;
-    let first_left = left_room >= right_room;
-    let mut candidates = Vec::new();
-    for k in 0..MAX_BUDDIES {
-        let left = area.main_left - step * (k as f64 + 1.0);
-        let right = area.main_right + step * k as f64;
-        if first_left {
-            candidates.push(left);
-            candidates.push(right);
-        } else {
-            candidates.push(right);
-            candidates.push(left);
+/// The main companion's collapsed window size (logical px), from the same layout math
+/// (arrange.rs, Kind::Collapsed): width max(192z, (180 + 8)z + 4), height (156 + 6)z.
+fn crew_size() -> (f64, f64) {
+    let z = layout::zoom();
+    let w = (192.0 * z).max((crate::arrange::SLOT + 2.0 * crate::arrange::BOB) * z + 4.0);
+    let h = ((crate::arrange::SLOT_FOOT + crate::arrange::BOB) + (crate::arrange::BOB + 2.0)) * z;
+    (w, h)
+}
+
+/// Top of the 180 px slot inside a collapsed window, logical px (arrange.rs slot_top).
+fn crew_slot_top() -> f64 {
+    (crate::arrange::SLOT_FOOT + crate::arrange::BOB) * layout::zoom() - crate::arrange::SLOT_FOOT
+}
+
+/// Window top y (physical px) that seats the foot `SEAT_GAP` above the taskbar, as the main
+/// companion is seated. The foot is (152 + 4)z below the window top when collapsed.
+fn seat_y(area: &CrewArea) -> f64 {
+    let foot = (crate::arrange::SLOT_FOOT + crate::arrange::BOB) * layout::zoom() * area.scale;
+    area.y + area.h - crate::arrange::SEAT_GAP * area.scale - foot
+}
+
+/// Even spread across the full work-area width: `n` crew windows (the buddies plus the main
+/// companion), one per equal column. The column nearest the main companion is left to it, so
+/// nobody lands on it. Returns window left x for each buddy slot, in screen order.
+fn spread_slots(area: &CrewArea, n: usize, w: f64) -> Vec<f64> {
+    let columns = n + 1;
+    let col = area.w / columns as f64;
+    let main_cx = (area.main_left + area.main_right) / 2.0;
+    let centers: Vec<f64> = (0..columns).map(|i| area.x + col * (i as f64 + 0.5)).collect();
+    let mut skip = 0;
+    for (i, c) in centers.iter().enumerate() {
+        if (c - main_cx).abs() < (centers[skip] - main_cx).abs() {
+            skip = i;
         }
     }
-    // Prefer a free slot; otherwise any slot on screen; otherwise the left edge.
-    let pick = candidates
+    centers
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != skip)
+        .map(|(_, c)| (c - w / 2.0).max(area.x).min(area.x + area.w - w))
+        .collect()
+}
+
+/// Re-space the whole crew evenly along the taskbar (used by Spawn all).
+fn arrange_crew(app: &AppHandle) {
+    let Ok(area) = crew_area(app) else { return };
+    let windows: Vec<WebviewWindow> = list().iter().filter_map(|b| app.get_webview_window(&b.id)).collect();
+    if windows.is_empty() {
+        return;
+    }
+    let w = windows
+        .first()
+        .and_then(|win| win.outer_size().ok())
+        .map(|s| s.width as f64)
+        .unwrap_or(crew_size().0 * area.scale);
+    let slots = spread_slots(&area, windows.len(), w);
+    let y = seat_y(&area).round() as i32;
+    for (win, x) in windows.iter().zip(slots) {
+        let _ = win.set_position(PhysicalPosition::new(x.round() as i32, y));
+    }
+}
+
+/// Where one newly spawned buddy goes: the even-spread slot farthest from every companion
+/// already on the desktop (the main one included).
+fn slot_position(app: &AppHandle, area: &CrewArea, size: (f64, f64)) -> (i32, i32) {
+    let (w, _) = size;
+    let y = seat_y(area);
+    let mut centers: Vec<f64> = list()
+        .iter()
+        .filter_map(|b| app.get_webview_window(&b.id))
+        .filter_map(|win| win.outer_position().ok().map(|p| p.x as f64 + w / 2.0))
+        .collect();
+    centers.push((area.main_left + area.main_right) / 2.0);
+    let slots = spread_slots(area, centers.len(), w);
+    let dist = |x: &f64| {
+        centers
+            .iter()
+            .map(|c| (c - (x + w / 2.0)).abs())
+            .fold(f64::INFINITY, f64::min)
+    };
+    let best = slots
         .iter()
         .copied()
-        .find(|x| fits(*x) && free(*x))
-        .or_else(|| candidates.iter().copied().find(|x| fits(*x)))
+        .max_by(|a, b| dist(a).partial_cmp(&dist(b)).unwrap_or(std::cmp::Ordering::Equal))
         .unwrap_or(area.x);
-    let x = pick.max(area.x).min(area.x + area.w - w);
-    (x.round() as i32, y.round() as i32)
+    (best.round() as i32, y.round() as i32)
 }
 
 fn spawn_one(app: &AppHandle, skin: &str) -> Result<(), String> {
     let area = crew_area(app)?;
-    let taken: Vec<(f64, f64)> = list()
-        .iter()
-        .filter_map(|b| app.get_webview_window(&b.id))
-        .filter_map(|w| w.outer_position().ok())
-        .map(|p| (p.x as f64, p.y as f64))
-        .collect();
     if list().len() >= MAX_BUDDIES {
         return Err("The desktop crew is full.".into());
     }
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     let label = format!("{PREFIX}{id}");
-    let (lw, lh) = layout::collapsed_size();
+    let (lw, lh) = crew_size();
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title("Sidekix crew")
         .decorations(false)
@@ -177,7 +219,7 @@ fn spawn_one(app: &AppHandle, skin: &str) -> Result<(), String> {
         .outer_size()
         .map(|s| (s.width as f64, s.height as f64))
         .unwrap_or((lw * area.scale, lh * area.scale));
-    let (x, y) = slot_position(&area, &taken, size);
+    let (x, y) = slot_position(app, &area, size);
     let _ = window.set_position(PhysicalPosition::new(x, y));
     if let Ok(mut buddies) = BUDDIES.lock() {
         buddies.push((label.clone(), skin.to_string()));
@@ -224,6 +266,7 @@ pub async fn buddy_spawn_many(app: AppHandle, skins: Vec<String>) -> Result<Vec<
             break;
         }
     }
+    arrange_crew(&app);
     changed(&app);
     match error {
         Some(err) if list().is_empty() => Err(err),
@@ -234,6 +277,22 @@ pub async fn buddy_spawn_many(app: AppHandle, skins: Vec<String>) -> Result<Vec<
 #[tauri::command]
 pub fn buddy_list() -> Vec<BuddyInfo> {
     list()
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrewLayout {
+    pub zoom: f64,
+    pub slot_top: f64,
+}
+
+/// Slot placement and size for crew windows, matching the main companion's collapsed layout.
+#[tauri::command]
+pub fn buddy_layout() -> CrewLayout {
+    CrewLayout {
+        zoom: layout::zoom(),
+        slot_top: crew_slot_top(),
+    }
 }
 
 /// What an extra companion window shows: its own skin.
@@ -307,7 +366,7 @@ pub fn set_visible(app: &AppHandle, visible: bool) {
 
 /// Settings > Companion size changed: resize every crew window, keeping its foot on the taskbar.
 pub fn rescale(app: &AppHandle) {
-    let (lw, lh) = layout::collapsed_size();
+    let (lw, lh) = crew_size();
     for buddy in list() {
         let Some(window) = app.get_webview_window(&buddy.id) else {
             continue;
@@ -318,7 +377,11 @@ pub fn rescale(app: &AppHandle) {
         };
         let (nw, nh) = ((lw * scale).round() as i32, (lh * scale).round() as i32);
         let x = pos.x + (old.width as i32 - nw) / 2;
-        let y = pos.y + old.height as i32 - nh;
+        let _ = old;
+        let y = match crew_area(app) {
+            Ok(area) => seat_y(&area).round() as i32,
+            Err(_) => pos.y,
+        };
         let _ = window.set_size(tauri::PhysicalSize::new(nw.max(1) as u32, nh.max(1) as u32));
         let (x, y) = layout::clamp_collapsed_position(&window, x, y);
         let _ = window.set_position(PhysicalPosition::new(x, y));
