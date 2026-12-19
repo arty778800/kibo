@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   analyzeWindow,
   askGrok,
@@ -1724,6 +1724,23 @@ export default function App() {
         : busy || (!!job && !job.finished)
           ? "thinking"
           : "idle";
+
+  // Desktop crew: tell the extra companions what Sidekix is doing, and answer a newly
+  // spawned one that asks ("crew-hello").
+  const moodRef = useRef<Mood>("idle");
+  useEffect(() => {
+    moodRef.current = mood;
+    void emit("crew-mood", mood).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mood]);
+  useEffect(() => {
+    const unlisten = listen("crew-hello", () => {
+      void emit("crew-mood", moodRef.current).catch(() => undefined);
+    });
+    return () => {
+      void unlisten.then((stop) => stop()).catch(() => undefined);
+    };
+  }, []);
 
   // v0.8.18: the panel's border follows what Sidekix is doing.
   const borderState: "idle" | "listening" | "thinking" | "speaking" = listening

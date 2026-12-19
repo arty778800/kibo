@@ -7,6 +7,7 @@
 mod actions;
 mod approval;
 mod arrange;
+mod buddies;
 mod apps;
 mod brain;
 mod chat;
@@ -210,6 +211,9 @@ pub fn run() {
                     }
                 }
             }
+            if let WindowEvent::Destroyed = event {
+                buddies::on_destroyed(window.app_handle(), window.label());
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() != "main" {
                     return;
@@ -326,6 +330,14 @@ pub fn run() {
             latch::latch_next_target,
             latch::latch_read,
             latch::meld_current,
+            buddies::buddy_spawn,
+            buddies::buddy_spawn_many,
+            buddies::buddy_list,
+            buddies::buddy_self,
+            buddies::buddy_set_skin,
+            buddies::buddy_dismiss,
+            buddies::buddy_dismiss_all,
+            buddies::buddy_open_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sidekix");
@@ -668,7 +680,11 @@ fn orb_bounds(window: WebviewWindow) -> Result<OrbBounds, String> {
 /// Move the orb window. Called every frame while it flies, so it stays tiny.
 #[tauri::command]
 fn orb_move(window: WebviewWindow, x: i32, y: i32) {
-    let (x, y) = clamp_chat_move(&window, x, y);
+    let (x, y) = if buddies::is_buddy(window.label()) {
+        layout::clamp_collapsed_position(&window, x, y)
+    } else {
+        clamp_chat_move(&window, x, y)
+    };
     let _ = window.set_position(PhysicalPosition::new(x, y));
 }
 
@@ -714,7 +730,11 @@ struct DragStep {
 fn orb_drag_step(window: WebviewWindow, ox: i32, oy: i32) -> DragStep {
     let (cx, cy) = mouse::cursor();
     let (x, y) = (cx - ox, cy - oy);
-    let (x, y) = clamp_chat_move(&window, x, y);
+    let (x, y) = if buddies::is_buddy(window.label()) {
+        layout::clamp_collapsed_position(&window, x, y)
+    } else {
+        clamp_chat_move(&window, x, y)
+    };
     let _ = window.set_position(PhysicalPosition::new(x, y));
     DragStep {
         x,
@@ -768,7 +788,11 @@ fn orb_log(app: tauri::AppHandle, text: String) {
 
 /// Remember where the orb came to rest, so the next launch puts it back there.
 #[tauri::command]
-fn save_rest_x(app: tauri::AppHandle, x: i32) -> Result<(), String> {
+fn save_rest_x(app: tauri::AppHandle, window: WebviewWindow, x: i32) -> Result<(), String> {
+    // Desktop crew windows never overwrite where the main companion rests.
+    if buddies::is_buddy(window.label()) {
+        return Ok(());
+    }
     let mut settings = settings::load(&app).unwrap_or_default();
     if settings.orb_rest_x == Some(x) {
         return Ok(());
@@ -1013,6 +1037,7 @@ fn save_settings(app: tauri::AppHandle, mut settings: settings::Settings) -> Res
     apply_login(&app, saved.launch_at_login);
     apply_companion_scale(&app, saved.companion_scale);
     latch::set_meld_enabled(saved.window_meld);
+    buddies::rescale(&app);
     Ok(saved)
 }
 
@@ -1122,7 +1147,7 @@ fn show_window(window: &WebviewWindow, focus: bool) {
 
 /// v0.8.6: a global shortcut that needs the panel (palette, bound abilities). Shows the orb
 /// if it was hidden, and brings the window forward so the page gets the keyboard.
-fn open_for_page(app: &tauri::AppHandle) {
+pub(crate) fn open_for_page(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -1210,6 +1235,7 @@ fn tick_fullscreen(app: &tauri::AppHandle) {
         drop(runtime);
         eprintln!("Sidekix: fading out for a fullscreen app");
         let _ = app.emit("presence", "out");
+        buddies::set_visible(app, false);
         let app2 = app.clone();
         let window2 = window.clone();
         thread::spawn(move || {
@@ -1231,6 +1257,7 @@ fn tick_fullscreen(app: &tauri::AppHandle) {
         drop(runtime);
         eprintln!("Sidekix: fullscreen app is gone, fading the orb back in");
         show_window(&window, false);
+        buddies::set_visible(app, true);
         let _ = app.emit("presence", "in");
     }
 }

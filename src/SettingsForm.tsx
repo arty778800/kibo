@@ -11,6 +11,7 @@ import {
   fluffyPreview,
 } from "./characters/FluffyFigure";
 import { CharacterPreview } from "./characters/CharacterPreview";
+import { DesktopCrew } from "./DesktopCrew";
 import { DEFAULT_VISI_FIGURE, isVisiFigure, VISI_FEELINGS, VISI_FIGURES, setVisiFigure, visiPlay } from "./characters/VisiFigure";
 import { clearHistory, errorText, getSettings, quitApp, saveSettings, type Settings } from "./api";
 import { ActionsEditor } from "./ActionsEditor";
@@ -381,6 +382,7 @@ export function SettingsForm({ onSaved, onCleared, initialSection, abilities }: 
                   ))}
                 </div>
               </fieldset>
+              <DesktopCrew selected={selectedCharacter.id} />
               {characterById(settings.skin || DEFAULT_CHARACTER).type === "fluffy" && (
                 <fieldset className="character-picker">
                   <legend className="set-label">Moods and gestures</legend>
