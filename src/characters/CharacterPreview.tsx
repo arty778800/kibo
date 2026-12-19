@@ -11,6 +11,7 @@ import { Visi, createVisi, type FigureName } from "visi-react";
 import { createAvatar } from "@bible-strong/avatar-web";
 import { createFluffy } from "./fur/renderer";
 import { Fabric } from "./tension/fabric";
+import { createGrokRenderer, restPose } from "./grokbot/renderer";
 import { TENSION_MIX } from "./TensionFigure";
 import type { Character } from "./registry";
 
@@ -133,6 +134,23 @@ async function snapTension(): Promise<string | null> {
   }
 }
 
+/** Grok Bot 3D: one still of the sculpted satin-black sphere, drawn once and the context released. */
+function snapGrokBot(): string | null {
+  const canvas = document.createElement("canvas");
+  const r = createGrokRenderer(canvas, true);
+  if (!r.ok) {
+    r.dispose();
+    return null;
+  }
+  try {
+    r.resize(192, 2);
+    r.draw(restPose());
+    return toStill([canvas]);
+  } finally {
+    r.dispose();
+  }
+}
+
 // One WebGL snapshot at a time, so the picker never holds several contexts at once.
 let queue: Promise<unknown> = Promise.resolve();
 function enqueue<T>(job: () => Promise<T>): Promise<T> {
@@ -150,6 +168,7 @@ export function companionStill(character: Character, visiFigure: FigureName): Pr
         if (character.type === "fluffy" && character.fluffy) return await snapFluffy(character.fluffy);
         if (character.type === "visi") return await snapVisi(visiFigure);
         if (character.type === "tension") return await snapTension();
+        if (character.type === "grokbot3d") return snapGrokBot();
       } catch {
         // Fall through: the tile shows the name's first letter instead.
       }
@@ -189,7 +208,7 @@ export function CharacterPreview({
   size: number;
   visiFigure: FigureName;
 }) {
-  const needsStill = character.type === "fluffy" || character.type === "visi" || character.type === "tension";
+  const needsStill = character.type === "fluffy" || character.type === "visi" || character.type === "tension" || character.type === "grokbot3d";
   const [still, setStill] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {

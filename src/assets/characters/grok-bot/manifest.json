@@ -1,11 +1,11 @@
 {
   "id": "grok-bot",
   "name": "Grok Bot",
-  "type": "avatar",
+  "type": "grokbot3d",
   "description": "A black sphere with white eyes. From Avatar Lab; it reacts to listening, thinking and talking.",
   "credits": "Avatar Lab (avatars.bible-strong.app) by Stéphane Montlouis-Calixte. Renderer @bible-strong/avatar-web is MIT.",
   "avatar": "grok-bot.avatar.json",
-  "avatarSize": 120,
+  "avatarSize": 128,
   "footY": 0.905,
   "states": {
     "startup": {},

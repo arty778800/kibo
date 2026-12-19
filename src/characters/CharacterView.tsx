@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AvatarFigure } from "./AvatarFigure";
+import { GrokBotFigure } from "./GrokBotFigure";
 import { FluffyFigure } from "./FluffyFigure";
 import { VisiFigure } from "./VisiFigure";
 import { TensionFigure } from "./TensionFigure";
@@ -73,6 +74,13 @@ export function CharacterView({ character, state, facing, paused, error = false,
     return (
       <div className="char-stage" data-state={state}>
         <FluffyFigure key={character.id} character={character} state={state} running={running} error={error} />
+      </div>
+    );
+  }
+  if (type === "grokbot3d") {
+    return (
+      <div className="char-stage" data-state={state}>
+        <GrokBotFigure key={character.id} character={character} state={state} running={visible && !paused} still={reduced} error={error} />
       </div>
     );
   }
