@@ -2364,6 +2364,21 @@ button.stop-btn {
     drop-shadow(0 0 5px var(--char-outline, transparent));
 }
 
+/* The coloured Grok Bots: no yellow keyboard-focus outline, so their edges stay as crisp as the OG black Grok Bot.
+   The listening / thinking / talking state outlines still apply. */
+.app.is-companion:has(.orb-hit:focus-visible) .char-stage:has(.char-avatar.is-grokbot-colour) {
+  --char-outline: transparent;
+}
+.app.is-companion:has(.orb-hit:focus-visible) .char-stage[data-state="listening"]:has(.char-avatar.is-grokbot-colour) {
+  --char-outline: rgba(62, 224, 200, 0.95);
+}
+.app.is-companion:has(.orb-hit:focus-visible) .char-stage[data-state="thinking"]:has(.char-avatar.is-grokbot-colour) {
+  --char-outline: rgba(168, 132, 255, 0.95);
+}
+.app.is-companion:has(.orb-hit:focus-visible) .char-stage[data-state="talking"]:has(.char-avatar.is-grokbot-colour) {
+  --char-outline: rgba(255, 196, 110, 0.95);
+}
+
 /* ---- v0.8.16: message bar (Sidekix's own VoiceSurface since v0.8.34), matching quick actions, tidy header ---- */
 @theme static {
   /* Surface tokens. Solid secondary: the gooey filter needs it. */

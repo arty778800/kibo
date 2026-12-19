@@ -6,7 +6,7 @@
   "credits": "Avatar Lab (avatars.bible-strong.app) by Stéphane Montlouis-Calixte. Renderer @bible-strong/avatar-web is MIT.",
   "avatar": "grok-orange.avatar.json",
   "avatarSize": 120,
-  "footY": 0.902,
+  "footY": 1.006,
   "states": {
     "startup": {},
     "idle": {},

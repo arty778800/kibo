@@ -10,7 +10,7 @@
 import { useEffect, useRef } from "react";
 import { createAvatar, type AvatarController } from "@bible-strong/avatar-web";
 import { entryFor, type Character, type StateName } from "./registry";
-import { GROK_BOT_SHAPES, watchGrokBotShape } from "./grokBotShapes";
+import { GROK_BOT_SHAPES, isColouredGrokBot, watchGrokBotShape } from "./grokBotShapes";
 
 /** Must match layout.rs / companion.ts: the window width and where the feet rest in it. */
 const WINDOW = 192;
@@ -100,7 +100,7 @@ export function AvatarFigure({
   return (
     <div
       ref={host}
-      className="char-avatar"
+      className={isColouredGrokBot(character.id) ? "char-avatar is-grokbot-colour" : "char-avatar"}
       aria-hidden="true"
       style={{ width: size, height: size, left: (WINDOW - size) / 2, top: FOOT - foot * size }}
     />
